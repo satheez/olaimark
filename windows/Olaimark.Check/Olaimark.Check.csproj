@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks encryption, the saved key and saving, on the Windows computer that builds the app. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Olaimark.Core\Olaimark.Core.csproj" />
+  </ItemGroup>
+</Project>

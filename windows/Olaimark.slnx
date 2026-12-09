@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Olaimark.Core/Olaimark.Core.csproj" />
+  <Project Path="Olaimark.Check/Olaimark.Check.csproj" />
+  <Project Path="Olaimark/Olaimark.csproj" />
+</Solution>

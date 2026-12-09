@@ -72,7 +72,7 @@ How numbers look is up to you, in **Settings > Writing**: 1, a, i by level, or 1
 
 **Pin, star and archive.** A pinned note stays at the top of its list. Stars put notes in **Starred**. Archived notes leave your lists but stay findable in **Archived**.
 
-**Trash.** Deleted notes go to Olaimark's **Trash**, where you can put them back. Emptying the Trash moves the files to the Mac's Trash.
+**Trash.** Deleted notes go to Olaimark's **Trash**, where you can put them back. Emptying the Trash moves the files to the Mac's Trash, or on Windows to the Recycle Bin.
 
 **Links between notes.** Type `[[` and choose a note. Click the link to open it. At the bottom of each note is a list of the notes that link to it. If you rename a note, links to it follow.
 
@@ -159,6 +159,8 @@ Open Settings with ⌘, or the gear at the bottom of the sidebar.
 
 ## Keyboard shortcuts
 
+On Windows, use **Ctrl** for ⌘, **Alt** for ⌥ and **Shift** for ⇧. **Settings > Shortcuts** lists them as your computer shows them.
+
 **Notes**
 
 | | |
@@ -208,6 +210,8 @@ Open Settings with ⌘, or the gear at the bottom of the sidebar.
 
 **Which sync service is best?** Any of them works. Olaimark only reads and writes files in the folder. If notes take a while to appear on another computer, check that the service's app is running and that the folder is set to stay downloaded on that computer.
 
-**Can I use it on Windows or a phone?** A Windows version is coming soon. There's no phone app yet. Ordinary (unencrypted) notes can be read on a phone through your sync service's app, such as Files for iCloud Drive, Google Drive, Dropbox or OneDrive.
+**Can I use it on Windows or a phone?** Yes on Windows 10 and 11: see [Install](../README.md#on-windows). It opens the same folder and the same encrypted notes as the Mac app. There's no phone app yet. Ordinary (unencrypted) notes can be read on a phone through your sync service's app, such as Files for iCloud Drive, Google Drive, Dropbox or OneDrive.
+
+**Windows says it protected my PC. Is Olaimark safe?** Windows warns about apps that aren't signed with a paid certificate. Olaimark's code is open on GitHub, and every download is built there from that code. Click **More info**, then **Run anyway**.
 
 **Why did macOS ask for my password after an update?** Olaimark keeps your key in the Keychain, and macOS asks once whether the new version may use it. Choose **Always Allow**.

@@ -12,7 +12,7 @@ There is one secret, your key. Olaimark makes it and shows it to you once. There
 
 | | Lock off | Lock on |
 |---|---|---|
-| The key | In the Mac's login Keychain, and in memory while the app is open | In memory only, until the app locks |
+| The key | On a Mac, in the login Keychain. On Windows, in Windows Credential Manager. And in memory while the app is open | In memory only, until the app locks |
 | Opening Olaimark | Your notes just open | It asks for your key |
 | Files in your cloud folder, on a stolen disk | Scrambled | Scrambled |
 | Someone using your Mac while you're signed in | Can open your notes in Olaimark | Can't, once it has locked |
@@ -20,6 +20,8 @@ There is one secret, your key. Olaimark makes it and shows it to you once. There
 With the lock on, the app locks with Command-L, after the time set in Settings (5 minutes at first), when the Mac sleeps or its screen locks, and when you quit.
 
 Turning the lock on needs the key, because the Mac's own copy is then deleted and yours is the only one left. Turning it off needs the key too, so that someone at an open Mac can't do it.
+
+On Windows, the copy in Windows Credential Manager is stored for that PC only and doesn't roam with your account. Any program running as you could read it there, so turn the lock on if other software or other people use your Windows account.
 
 The Keychain copy stays on that Mac; it isn't marked for iCloud. macOS ties it to the exact version of the app, so after an update it may ask for your login password once. Choose Always Allow. If it refuses, enter your key in Olaimark instead.
 

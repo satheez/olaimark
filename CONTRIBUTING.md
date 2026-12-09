@@ -27,7 +27,7 @@ mac/          the Mac app, in Swift
   Sources/OlaimarkCheck   checks those on a Mac before every install
   Sources/Olaimark        window, menus, folder watching, spelling
   scripts/build-app.sh    builds Olaimark.app
-windows/      the Windows app, coming soon
+windows/      the Windows app, in C# with WebView2 (preview): see windows/README.md
 assets/       the logo and icon
 scripts/      tools for both: open-locked-note.mjs opens an encrypted note without the app
 docs/         the guides and their pictures
@@ -79,7 +79,7 @@ GitHub runs all of these on every pull request.
 
 ## Making a release
 
-1. Update the version in `mac/Resources/Info.plist`: `CFBundleShortVersionString` (for example 3.1.0) and `CFBundleVersion` (add 1).
+1. Update the version in `mac/Resources/Info.plist`: `CFBundleShortVersionString` (for example 3.2.0) and `CFBundleVersion` (add 1). Put the same version in `windows/Directory.Build.props`.
 2. Add a section for it at the top of `CHANGELOG.md`.
 3. Commit, then tag and push:
 

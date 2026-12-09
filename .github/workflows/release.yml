@@ -13,17 +13,19 @@ jobs:
   release:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: The tag, the app and the changelog agree
         run: |
           V="${GITHUB_REF_NAME#v}"
           P=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' mac/Resources/Info.plist)
           [ "$V" = "$P" ] || { echo "::error::The tag is $V, but mac/Resources/Info.plist says $P"; exit 1; }
+          W=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' windows/Directory.Build.props)
+          [ "$V" = "$W" ] || { echo "::error::The tag is $V, but windows/Directory.Build.props says $W"; exit 1; }
           grep -q "^## $V " CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $V"; exit 1; }
           echo "V=$V" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Interface tests
@@ -59,16 +61,53 @@ jobs:
 
           ### Install
 
-          1. Download **Olaimark-$V.zip** below, open it, and drag Olaimark into Applications.
-          2. The first time you open it, macOS blocks it, because Olaimark isn't registered with Apple's paid developer program. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+          **Mac:** download **Olaimark-$V.zip**, open it, and drag Olaimark into Applications. The first time you open it, macOS blocks it, because Olaimark isn't registered with Apple's paid developer program. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Needs macOS 14 or later.
 
-          Needs macOS 14 or later, on Apple silicon or Intel. The [README](https://github.com/$GITHUB_REPOSITORY#install) has more help.
+          **Windows:** download **Olaimark-$V-windows-x64.zip**, or **-arm64** for an Arm PC, unzip it and open **Olaimark.exe**. If Windows says it protected your PC, click **More info**, then **Run anyway**. Needs Windows 10 or 11.
 
-          **SHA-256:** \`$(cut -d' ' -f1 "Olaimark-$V.zip.sha256")\`
+          The [README](https://github.com/$GITHUB_REPOSITORY#install) has more help.
+
+          **SHA-256 (Mac):** \`$(cut -d' ' -f1 "Olaimark-$V.zip.sha256")\`. The Windows checksums are in the .sha256 files below.
           NOTES
           cat notes.md
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "Olaimark-$V.zip" "Olaimark-$V.zip.sha256" --title "Olaimark $V" --notes-file notes.md
+        # The release may already exist, if it was made on GitHub's website: then fill it in.
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "Olaimark-$V.zip" "Olaimark-$V.zip.sha256" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "Olaimark $V" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" "Olaimark-$V.zip" "Olaimark-$V.zip.sha256" --title "Olaimark $V" --notes-file notes.md
+          fi
+
+  windows:
+    needs: release
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Check encryption, the saved key and saving
+        if: matrix.arch == 'x64'
+        run: dotnet run --project windows/Olaimark.Check -c Release
+      - name: Build, package and add to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $V = "$env:GITHUB_REF_NAME".TrimStart("v")
+          $A = "${{ matrix.arch }}"
+          dotnet publish windows/Olaimark/Olaimark.csproj -c Release -r "win-$A" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "pack/Olaimark"
+          if ($LASTEXITCODE -ne 0) { throw "The build failed." }
+          $zip = "Olaimark-$V-windows-$A.zip"
+          Compress-Archive -Path pack/Olaimark -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File -Encoding ascii "$zip.sha256"
+          gh release upload "$env:GITHUB_REF_NAME" $zip "$zip.sha256" --clobber

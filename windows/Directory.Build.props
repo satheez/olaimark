@@ -1,0 +1,14 @@
+<Project>
+  <!-- Shared by every project here. The version matches the Mac app's (mac/Resources/Info.plist). -->
+  <PropertyGroup>
+    <Version>3.1.0</Version>
+    <Product>Olaimark</Product>
+    <Company>Satheez</Company>
+    <Copyright>MIT licence</Copyright>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

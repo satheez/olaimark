@@ -6,7 +6,8 @@ import { readBackup, toFile } from './standard.js';
 import { blocksFromHtml } from './paste.js';
 import { Settings } from './settings.js';
 import { Spell } from './spell.js';
-import { host, native } from './host.js';
+import { host, native, platform } from './host.js';
+import { OS } from './words.js';
 import { countWords, textOf, caret } from './model.js';
 import { nameOf, dirOf } from './names.js';
 import { NOTE, safeHref, write } from './markdown.js';
@@ -32,7 +33,7 @@ const get = (k) => settings.get(k);
 // ---- Frame -----------------------------------------------------------------
 
 document.documentElement.lang = 'en';
-document.body.classList.toggle('mac', native);
+document.body.classList.toggle('mac', platform === 'mac');
 const titleBox = h('textarea', { id: 'title', rows: '1', placeholder: 'Title', 'aria-label': 'Title', spellcheck: 'false', autocorrect: 'off' });
 const docBox = h('div', { id: 'doc' });
 const paper = h('div', { id: 'paper', class: 'scroll' });
@@ -329,15 +330,15 @@ const folderMenu = (f) => [
       if (to) rescope(f, to);
     },
   },
-  { label: 'Show in Finder', icon: 'external', run: () => host.call('reveal', { path: f }) },
+  { label: `Show in ${OS.files}`, icon: 'external', run: () => host.call('reveal', { path: f }) },
   '-',
   {
     label: 'Delete folder…', icon: 'trash', warn: true, run: async () => {
       const n = [...lib.notes.values()].filter((x) => x.dir === f || x.dir.startsWith(`${f}/`)).length;
-      if (n && !(await ask({ title: `Delete “${nameOf(f)}”?`, text: `${n === 1 ? 'The note' : `All ${n} notes`} inside will go with it, to the Mac’s Trash.`, actions: [{ label: 'Delete folder', main: true, value: true }] }))) return;
+      if (n && !(await ask({ title: `Delete “${nameOf(f)}”?`, text: `${n === 1 ? 'The note' : `All ${n} notes`} inside will go with it, to ${OS.bin}.`, actions: [{ label: 'Delete folder', main: true, value: true }] }))) return;
       const done = await attempt(lib.trashFolder(f));
       rescope(f, '');
-      if (done) toast(`“${nameOf(f)}” is in the Mac’s Trash`, done.undo && { label: 'Undo', run: () => attempt(done.undo()) });
+      if (done) toast(`“${nameOf(f)}” is in ${OS.bin}`, done.undo && { label: 'Undo', run: () => attempt(done.undo()) });
     },
   },
 ];
@@ -492,7 +493,7 @@ const noteMenu = (n, inBar) => (n.shut ? [
   { label: 'Enter your key…', icon: 'key', run: () => openNote(n.path) },
   '-',
   { label: 'Move to…', icon: 'folderInput', run: () => moveMenu(n, inBar) },
-  { label: 'Show in Finder', icon: 'external', run: () => host.call('reveal', { path: n.path }) },
+  { label: `Show in ${OS.files}`, icon: 'external', run: () => host.call('reveal', { path: n.path }) },
   '-',
   { label: 'Move to Trash', icon: 'trash', warn: true, run: () => trashNote(n) },
 ] : n.trashed ? [
@@ -511,7 +512,7 @@ const noteMenu = (n, inBar) => (n.shut ? [
   lock.encrypts && !n.locked && { label: 'Encrypt', icon: 'shield', run: () => attempt(lib.setLocked(n, true)) },
   n.ext === 'txt' && { label: 'Turn on formatting', icon: 'wand', run: async () => { const p = await attempt(lib.makeFormatted(n)); if (p) openNote(p, true); } },
   { label: 'Copy as Markdown', icon: 'code', run: async () => { if (lib.cur?.note === n) await lib.save(); await copyText(n.text || ''); toast('Copied as Markdown'); } },
-  { label: 'Show in Finder', icon: 'external', run: () => host.call('reveal', { path: n.path }) },
+  { label: `Show in ${OS.files}`, icon: 'external', run: () => host.call('reveal', { path: n.path }) },
   '-',
   { label: 'Move to Trash', icon: 'trash', warn: true, key: inBar ? undefined : 'mod del', run: () => trashNote(n) },
 ]);
@@ -586,18 +587,18 @@ async function trashNote(n) {
 
 /** Take the file out of the notes folder. It can still be found in the Mac's own Trash. */
 async function deleteNote(n) {
-  if (!(await ask({ title: `Delete “${n.title}”?`, text: 'The file moves to the Mac’s Trash, and leaves Olaimark.', actions: [{ label: 'Delete', main: true, value: true }] }))) return;
+  if (!(await ask({ title: `Delete “${n.title}”?`, text: `The file moves to ${OS.bin}, and leaves Olaimark.`, actions: [{ label: 'Delete', main: true, value: true }] }))) return;
   const next = neighbour(n);
   const was = lib.cur?.note === n;
   const done = await attempt(lib.trash(n));
   if (!done) return;
   if (was) await moveOn(n, next);
-  toast(`“${n.title}” is in the Mac’s Trash`, done.undo && { label: 'Undo', run: () => attempt(done.undo()) });
+  toast(`“${n.title}” is in ${OS.bin}`, done.undo && { label: 'Undo', run: () => attempt(done.undo()) });
 }
 
 async function emptyTrash() {
   const list = [...lib.notes.values()].filter((n) => n.trashed);
-  if (!list.length || !(await ask({ title: 'Empty the Trash?', text: `${list.length === 1 ? 'One note moves' : `${list.length} notes move`} to the Mac’s Trash, and leave${list.length === 1 ? 's' : ''} Olaimark.`, actions: [{ label: 'Empty Trash', main: true, value: true }] }))) return;
+  if (!list.length || !(await ask({ title: 'Empty the Trash?', text: `${list.length === 1 ? 'One note moves' : `${list.length} notes move`} to ${OS.bin}, and leave${list.length === 1 ? 's' : ''} Olaimark.`, actions: [{ label: 'Empty Trash', main: true, value: true }] }))) return;
   if (lib.cur?.note?.trashed) { await lib.close().catch(() => {}); show(null); }
   for (const n of list) if (!(await attempt(lib.trash(n)))) break;
   clearToasts();
@@ -1357,11 +1358,11 @@ app.wipe = () => {
 };
 lock.addEventListener('change', () => { drawSide(); drawTools(); drawList(); drawMeta(); });
 
-// What the Mac side calls.
+// What the Mac or Windows app calls.
 window.olaimark = {
   command,
   changed: () => lib.refresh().then(loose),
-  fullScreen: (on) => document.body.classList.toggle('mac', !on),
+  fullScreen: (on) => document.body.classList.toggle('mac', platform === 'mac' && !on),
   lock: () => lock.lock(),
   async flush() {
     try { await lib.flush(); await settings.store(); return true; } catch { return false; }

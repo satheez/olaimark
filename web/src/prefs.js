@@ -1,5 +1,6 @@
 // Settings. Each page holds one subject, and every change applies at once.
 import { h, iconButton, keys, svg, toast, ask } from './ui.js';
+import { OS } from './words.js';
 
 const PAGES = [['storage', 'Notes folder', 'sync'], ['look', 'Appearance', 'palette'], ['writing', 'Writing', 'type'], ['spelling', 'Spelling', 'spell'], ['lock', 'Security', 'shield'], ['list', 'Notes list', 'list'], ['general', 'General', 'sliders'], ['keys', 'Shortcuts', 'keyboard'], ['about', 'About', 'info']];
 const ACCENTS = { palm: ['Palm', '#1d6b48', '#74c69b'], violet: ['Violet', '#6a48c7', '#b79cff'], indigo: ['Indigo', '#3d4fb8', '#a3b0ff'], turmeric: ['Turmeric', '#8a5a00', '#e8b84e'], hibiscus: ['Hibiscus', '#b02a5b', '#ff9bbd'], slate: ['Slate', '#445268', '#b3c1d6'] };
@@ -46,7 +47,7 @@ export function openPrefs(app, page) {
       const others = get('recents').filter((p) => p !== r?.path);
       return [
         group('Where notes are kept',
-          opt(r?.service ? 'cloud' : 'drive', r ? r.name : 'No folder yet', r?.shown, [h('button', { class: 'btn', onclick: () => host.call('reveal', { path: '' }) }, 'Show in Finder')]),
+          opt(r?.service ? 'cloud' : 'drive', r ? r.name : 'No folder yet', r?.shown, [h('button', { class: 'btn', onclick: () => host.call('reveal', { path: '' }) }, `Show in ${OS.files}`)]),
           opt('folder', 'Use a different folder', 'Choose an empty folder to start fresh, or one that already has notes to open them.', h('button', { class: 'btn main', onclick: async () => { if (await app.changeRoot()) draw(); } }, 'Choose…')),
           others.map((p) => opt('clock', p.split('/').pop(), p, h('button', { class: 'btn', onclick: async () => { if (await app.changeRoot(p)) draw(); } }, 'Open')))),
         note(r?.service ? `${r.service} keeps this folder in sync. Changes made on another device show up here by themselves.` : 'To have your notes on every computer, choose a folder inside iCloud Drive, Google Drive, Dropbox or OneDrive. That service does the syncing.'),
@@ -60,7 +61,7 @@ export function openPrefs(app, page) {
     },
     look: () => [
       group('Colour',
-        opt('moon', 'Theme', null, radio('theme', 'Theme', [['system', 'Match Mac', 'system'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']])),
+        opt('moon', 'Theme', null, radio('theme', 'Theme', [['system', `Match ${OS.computer === 'PC' ? 'Windows' : 'Mac'}`, 'system'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']])),
         opt('palette', 'Accent', ACCENTS[get('accent')][0], h('div', { class: 'dots', role: 'radiogroup', 'aria-label': 'Accent' }, Object.entries(ACCENTS).map(([k, [name, a, b]]) => h('button', { role: 'radio', title: name, 'aria-label': name, 'aria-checked': String(get('accent') === k), style: `--c:${document.documentElement.dataset.theme === 'dark' ? b : a}`, onclick: () => { set('accent', k); draw(); } }))))),
       group('Text',
         opt('type', 'Font', null, radio('font', 'Font', [['sans', 'Sans'], ['serif', 'Serif'], ['rounded', 'Rounded'], ['mono', 'Mono']])),
@@ -98,9 +99,9 @@ export function openPrefs(app, page) {
         group('Check spelling',
           toggle('spelling', 'spell', 'Underline misspelled words', 'Right-click a word for suggestions.', { redraw: true })),
         group('Languages',
-          toggle('englishOn', 'languages', 'English', 'Uses the Mac’s own dictionary.', { off: !on, redraw: true }),
+          toggle('englishOn', 'languages', 'English', OS.computer === 'PC' ? 'Uses Windows’ own spelling checker.' : 'Uses the Mac’s own dictionary.', { off: !on, redraw: true }),
           choose('english', 'book', 'Kind of English', null, langs, { off: !on || !get('englishOn') }),
-          toggle('tamilOn', 'languages', 'தமிழ் (Tamil)', t === 'ready' ? `${spell.tamil.words.size.toLocaleString()} words, and their endings.` : 'Needs a dictionary, because macOS doesn’t come with one for Tamil.', { off: !on || t !== 'ready' }),
+          toggle('tamilOn', 'languages', 'தமிழ் (Tamil)', t === 'ready' ? `${spell.tamil.words.size.toLocaleString()} words, and their endings.` : `Needs a dictionary, because ${OS.system} doesn’t come with one for Tamil.`, { off: !on || t !== 'ready' }),
           t === 'ready'
             ? opt('check', 'Tamil dictionary is installed', spell.tamilInfo?.source || null, h('button', { class: 'btn', onclick: async () => { await host.call('dictRemove'); await spell.loadTamil(); draw(); } }, 'Remove'))
             : opt('download', t === 'broken' ? 'The Tamil dictionary is damaged' : 'Get the Tamil dictionary', 'Free, about 3 MB, made by the Thamizha team. Downloaded once from Google’s Chromium project.', [h('button', { class: 'btn', onclick: busy('') }, 'From a file…'), h('button', { class: 'btn main', onclick: busy('Getting it…') }, 'Download')])),
@@ -130,13 +131,13 @@ export function openPrefs(app, page) {
           opt('refresh', 'Change key', lock.locks ? 'If someone else may have seen it.' : 'If someone else may have seen it, or if you’ve lost your copy.', button('Change…', () => lock.change())),
           opt('off', 'Stop encrypting', 'Turns your notes back into ordinary files. Needs your key.', button('Stop…', () => lock.stop()))),
         group('Lock',
-          opt('lock', 'Ask for the key', lock.locks ? 'When Olaimark opens, and each time it locks. The key isn’t kept on this Mac.' : 'Off. Olaimark opens by itself, with the key kept in this Mac’s Keychain.',
+          opt('lock', 'Ask for the key', lock.locks ? `When Olaimark opens, and each time it locks. The key isn’t kept on this ${OS.computer}.` : `Off. Olaimark opens by itself, with the key kept in ${OS.keyStore}.`,
             h('input', { type: 'checkbox', role: 'switch', class: 'sw', id, checked: lock.locks, onchange: async (e) => { await lock.setLock(e.target.checked); draw(); } }), { id }),
-          choose('lockAfter', 'timer', 'Lock when unused for', 'It also locks when the Mac sleeps or its screen locks, and when you quit.', { 1: '1 minute', 5: '5 minutes', 15: '15 minutes', 30: '30 minutes', 60: '1 hour', 0: 'Never' }, { off: !lock.locks }),
-          lock.locks && opt('eyeOff', 'Lock now', 'Or press ⌘L at any time.', button('Lock', () => lock.lock(true)))),
+          choose('lockAfter', 'timer', 'Lock when unused for', `It also locks when ${OS.sleeps}, and when you quit.`, { 1: '1 minute', 5: '5 minutes', 15: '15 minutes', 30: '30 minutes', 60: '1 hour', 0: 'Never' }, { off: !lock.locks }),
+          lock.locks && opt('eyeOff', 'Lock now', `Or press ${keys('mod l')} at any time.`, button('Lock', () => lock.lock(true)))),
         group('Getting your notes back',
-          opt('laptop', 'On another Mac, or after a reinstall', 'Install Olaimark, choose this same folder, and enter your key. That’s all it needs.')),
-        note('There is no reset. If you lose your key and this Mac too, the notes are gone for good, so keep a second copy of the key somewhere safe. Titles and tags are encrypted as well. Folder names and dates are not.'),
+          opt('laptop', `On another ${OS.computer}, or after a reinstall`, 'Install Olaimark, choose this same folder, and enter your key. That’s all it needs.')),
+        note(`There is no reset. If you lose your key and this ${OS.computer} too, the notes are gone for good, so keep a second copy of the key somewhere safe. Titles and tags are encrypted as well. Folder names and dates are not.`),
       ];
     },
     list: () => [
