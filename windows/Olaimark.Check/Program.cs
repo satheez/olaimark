@@ -19,9 +19,9 @@ bool Fails(Action work)
 }
 
 // Made by scripts/open-locked-note.mjs, a separate implementation of the same format.
-const sampleKey = "0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXQ4";
-const sampleFile = "OLAIMARK-LOCKED-1 30d3991bd8c6603a 000102030405060708090a0b0c0d0e0f\nEBESExQVFhcYGRob7ep52poK9VVsUpdZudu/p68AxrmMoYZmZqGjeMW8Fk46D80n3hUWvC+gDWJqtrVBBLFZgYG8btvfz7BgxrxvlJzUdXmSDVqzPtT9VAbwqC4GPg==\n";
-const sampleText = "{\"title\":\"சோதனை\",\"text\":\"வணக்கம் hello\\n\"}";
+const string sampleKey = "0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXQ4";
+const string sampleFile = "OLAIMARK-LOCKED-1 30d3991bd8c6603a 000102030405060708090a0b0c0d0e0f\nEBESExQVFhcYGRob7ep52poK9VVsUpdZudu/p68AxrmMoYZmZqGjeMW8Fk46D80n3hUWvC+gDWJqtrVBBLFZgYG8btvfz7BgxrxvlJzUdXmSDVqzPtT9VAbwqC4GPg==\n";
+const string sampleText = "{\"title\":\"சோதனை\",\"text\":\"வணக்கம் hello\\n\"}";
 
 Check("opens a note locked by the Mac app and the other implementation", () =>
 {

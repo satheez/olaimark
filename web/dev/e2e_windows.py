@@ -42,7 +42,15 @@ with sync_playwright() as pw:
     eq('Windows names in menus', [p.is_visible('text=Show in File Explorer'), p.locator('text=Show in Finder').count()], [True, 0]); p.keyboard.press('Escape')
     p.evaluate("()=>olaimark.app.openPrefs('look')"); p.wait_for_timeout(100); eq('theme follows Windows', p.is_visible('text=Match Windows'))
     p.evaluate("()=>olaimark.app.openPrefs('keys')"); p.wait_for_timeout(100); eq('shortcuts say Ctrl', [p.locator('text=Ctrl+N').count() > 0, p.locator('text=⌘N').count()], [True, 0]); p.screenshot(path=OUT / 'windows-keys.png'); p.keyboard.press('Escape')
-    p.keyboard.press('Control+n'); p.wait_for_timeout(100); p.keyboard.type('From Windows'); p.wait_for_timeout(3000)
+    p.wait_for_function("()=>!document.querySelector('dialog[open]')", timeout=5000)
+    cur = p.evaluate("()=>olaimark.app.lib.cur && olaimark.app.lib.cur.path")
+    p.keyboard.press('Control+n')
+    p.wait_for_function("(c)=>olaimark.app.lib.cur && olaimark.app.lib.cur.path!==c && document.activeElement && document.activeElement.isContentEditable!==undefined", arg=cur, timeout=5000)
+    p.wait_for_timeout(300); p.keyboard.type('From Windows')
+    try:
+        p.wait_for_function("()=>window.sent.includes('write') && JSON.stringify([...window.olaimarkHost.fs.files.keys()]).includes('From Windows')", timeout=15000)
+    except Exception:
+        pass
     eq('writing saves through the channel', [p.evaluate("()=>window.sent.includes('write')"), 'From Windows' in p.evaluate("()=>JSON.stringify([...window.olaimarkHost.fs.files.keys()])")], [True, True])
     p.evaluate("()=>olaimark.app.openPrefs('lock')"); p.wait_for_timeout(100); p.click('text=Encrypt…'); p.wait_for_selector('text=Encrypt your notes?'); p.click('dialog.ask .main'); p.wait_for_selector('.newkey')
     key = '-'.join(p.locator('.newkey span').all_inner_texts()); p.click('text=I’ve saved it'); p.fill('dialog input.key', key); p.keyboard.press('Enter'); p.wait_for_selector('text=Should Olaimark ask'); p.wait_for_timeout(100)
