@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b865e"/><stop offset="1" stop-color="#114730"/></linearGradient>
+    <path id="leaf" d="M-282-62C-100-74 130-74 262-62C296-58 318-30 326 0C318 30 296 58 262 62C130 74-100 74-282 62C-314 58-326 34-326 0C-326-34-314-58-282-62Z"/>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#g)"/>
+  <!-- A palm-leaf book: three written leaves on one cord -->
+  <g stroke="#1a5a3d" stroke-width="20" stroke-linecap="round" fill="none">
+    <use href="#leaf" x="506" y="342" fill="#fff3cc" stroke="none"/><path d="M448 320H748M448 364H664"/>
+    <use href="#leaf" x="524" y="512" fill="#fbe3a0" stroke="none"/><path d="M448 490H700M448 534H770"/>
+    <use href="#leaf" x="506" y="682" fill="#f3cf74" stroke="none"/><path d="M448 660H748M448 704H600"/>
+  </g>
+  <path d="M332 214V810" stroke="#c4532d" stroke-width="22" stroke-linecap="round"/>
+  <g fill="#114730"><circle cx="332" cy="342" r="31"/><circle cx="332" cy="512" r="31"/><circle cx="332" cy="682" r="31"/></g>
+  <path d="M332 322V362M332 492V532M332 662V702" stroke="#c4532d" stroke-width="22"/>
+</svg>

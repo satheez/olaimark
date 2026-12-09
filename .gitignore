@@ -1,0 +1,13 @@
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+.DS_Store
+node_modules/
+web/dev/out/
+__pycache__/
+*.zip
+*.zip.sha256
+_to_delete/

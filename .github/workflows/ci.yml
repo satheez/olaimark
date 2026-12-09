@@ -1,0 +1,58 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The Windows app will get a job of its own here.
+
+permissions:
+  contents: read
+
+jobs:
+  interface:
+    name: Interface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install what the tests need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y hunspell-en-us fonts-noto-core
+          cd web && npm install
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: The built interface matches the source
+        run: |
+          cd web && node build.mjs
+          git diff --exit-code -- dist/index.html || { echo "::error::Run 'npm run build' in web and commit web/dist/index.html"; exit 1; }
+      - name: Unit tests
+        run: cd web && npm test
+      - name: Interface tests
+        run: |
+          cd web && node build.mjs --dev
+          python3 dev/e2e.py
+          python3 dev/e2e_org.py "$RUNNER_TEMP"
+          python3 dev/e2e_lock.py "$RUNNER_TEMP"
+
+  mac:
+    name: Mac app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: A keychain for the Keychain check
+        run: |
+          security create-keychain -p ci ci.keychain
+          security list-keychains -d user -s ci.keychain $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s ci.keychain
+          security unlock-keychain -p ci ci.keychain
+          security set-keychain-settings ci.keychain
+      - name: Build, and check encryption and saving
+        run: mac/scripts/build-app.sh

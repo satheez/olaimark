@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/satheez/olaimark/security/advisories/new
+    about: Please report security problems privately, here.
+  - name: User guide
+    url: https://github.com/satheez/olaimark/blob/main/docs/GUIDE.md
+    about: How to use Olaimark, with answers to common questions.

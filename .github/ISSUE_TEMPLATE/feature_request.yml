@@ -1,0 +1,19 @@
+name: An idea
+description: Suggest something Olaimark could do.
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: Describe what you're trying to do, more than how the app should do it.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?

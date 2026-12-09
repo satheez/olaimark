@@ -1,0 +1,74 @@
+name: Release
+
+# Push a tag such as v3.1.0. mac/Resources/Info.plist and CHANGELOG.md must already
+# have that version. See "Making a release" in CONTRIBUTING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag, the app and the changelog agree
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          P=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' mac/Resources/Info.plist)
+          [ "$V" = "$P" ] || { echo "::error::The tag is $V, but mac/Resources/Info.plist says $P"; exit 1; }
+          grep -q "^## $V " CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $V"; exit 1; }
+          echo "V=$V" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Interface tests
+        run: |
+          cd web && npm install && node build.mjs
+          git diff --exit-code -- dist/index.html || { echo "::error::web/dist/index.html is out of date"; exit 1; }
+          npm test
+
+      - name: A keychain for the Keychain check
+        run: |
+          security create-keychain -p ci ci.keychain
+          security list-keychains -d user -s ci.keychain $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s ci.keychain
+          security unlock-keychain -p ci ci.keychain
+          security set-keychain-settings ci.keychain
+
+      - name: Build for Apple silicon and Intel, and check it
+        run: |
+          mac/scripts/build-app.sh --universal
+          lipo -archs mac/build/Olaimark.app/Contents/MacOS/Olaimark
+          codesign --verify --deep --strict mac/build/Olaimark.app
+
+      - name: Package
+        run: |
+          ditto -c -k --keepParent mac/build/Olaimark.app "Olaimark-$V.zip"
+          shasum -a 256 "Olaimark-$V.zip" > "Olaimark-$V.zip.sha256"
+          cat "Olaimark-$V.zip.sha256"
+
+      - name: Release notes
+        run: |
+          awk -v v="$V" 'index($0, "## " v " ") == 1 { f = 1; next } /^## / { f = 0 } f' CHANGELOG.md > notes.md
+          cat >> notes.md <<NOTES
+
+          ### Install
+
+          1. Download **Olaimark-$V.zip** below, open it, and drag Olaimark into Applications.
+          2. The first time you open it, macOS blocks it, because Olaimark isn't registered with Apple's paid developer program. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+          Needs macOS 14 or later, on Apple silicon or Intel. The [README](https://github.com/$GITHUB_REPOSITORY#install) has more help.
+
+          **SHA-256:** \`$(cut -d' ' -f1 "Olaimark-$V.zip.sha256")\`
+          NOTES
+          cat notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "Olaimark-$V.zip" "Olaimark-$V.zip.sha256" --title "Olaimark $V" --notes-file notes.md

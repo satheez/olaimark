@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Olaimark</string>
+	<key>CFBundleExecutable</key>
+	<string>Olaimark</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.satheez.olaimark</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Olaimark</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>3.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>4</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSSupportsSuddenTermination</key>
+	<false/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Satheez. MIT License.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Your notes are kept in the folder you chose in Documents.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Your notes are kept in the folder you chose on the Desktop.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Your notes are kept in the folder you chose in Downloads.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Your notes are kept in the cloud folder you chose, such as Google Drive.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Your notes are kept in the folder you chose on this disk.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Your notes are kept in the folder you chose on this server.</string>
+</dict>
+</plist>
