@@ -46,11 +46,11 @@ with sync_playwright() as pw:
     cur = p.evaluate("()=>olaimark.app.lib.cur && olaimark.app.lib.cur.path")
     p.keyboard.press('Control+n')
     p.wait_for_function("(c)=>olaimark.app.lib.cur && olaimark.app.lib.cur.path!==c && document.activeElement && document.activeElement.isContentEditable!==undefined", arg=cur, timeout=5000)
-    p.wait_for_timeout(300); p.keyboard.type('From Windows')
+    p.wait_for_timeout(300); p.click('#title'); p.keyboard.type('From Windows'); p.keyboard.press('Enter'); p.keyboard.type('written on Windows')
     try:
         p.wait_for_function("()=>window.sent.includes('write') && JSON.stringify([...window.olaimarkHost.fs.files.keys()]).includes('From Windows')", timeout=15000)
     except Exception:
-        pass
+        print('  debug:', p.evaluate("()=>JSON.stringify({sent: window.sent.slice(-12), active: document.activeElement && (document.activeElement.id || document.activeElement.tagName), title: document.querySelector('#title').value, cur: olaimark.app.lib.cur && olaimark.app.lib.cur.path, files: [...window.olaimarkHost.fs.files.keys()].slice(-5)})"))
     eq('writing saves through the channel', [p.evaluate("()=>window.sent.includes('write')"), 'From Windows' in p.evaluate("()=>JSON.stringify([...window.olaimarkHost.fs.files.keys()])")], [True, True])
     p.evaluate("()=>olaimark.app.openPrefs('lock')"); p.wait_for_timeout(100); p.click('text=Encrypt…'); p.wait_for_selector('text=Encrypt your notes?'); p.click('dialog.ask .main'); p.wait_for_selector('.newkey')
     key = '-'.join(p.locator('.newkey span').all_inner_texts()); p.click('text=I’ve saved it'); p.fill('dialog input.key', key); p.keyboard.press('Enter'); p.wait_for_selector('text=Should Olaimark ask'); p.wait_for_timeout(100)
