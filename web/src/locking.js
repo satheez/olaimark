@@ -7,6 +7,7 @@
 // Encrypting happens on the Mac side (mac/Sources/OlaimarkCore/Vault.swift). The key passes
 // through here only while it is being shown or typed.
 import { h, iconButton, svg, ask, clearToasts, closeMenu, toast } from './ui.js';
+import { OS, onWindows } from './words.js';
 
 const NO_WAY = 'There is no reset. Without this key, your notes can’t be opened by you, by Olaimark or by anyone else.';
 const WRONG = 'That isn’t the key for these notes.';
@@ -103,7 +104,7 @@ export class Locking extends EventTarget {
   async keep() {
     try { await this.app.host.call('keyKeep', {}); return true; } catch (e) {
       this.set('appLock', 'on');
-      toast(`The key couldn’t be kept on this Mac, so Olaimark will ask for it each time. ${e.message}`, null, 15000);
+      toast(`The key couldn’t be kept on this ${OS.computer}, so Olaimark will ask for it each time. ${e.message}`, null, 15000);
       return false;
     }
   }
@@ -185,7 +186,7 @@ export class Locking extends EventTarget {
       const first = async () => {
         key ||= (await host.call('keyNew')).key;
         const box = h('div', { class: 'newkey', 'aria-label': 'Your key' }, key.split('-').map((g) => h('span', {}, g)));
-        fill(h('h2', {}, title), h('p', {}, 'It opens your notes on any Mac. Save it in your password manager now, or write it down and keep it somewhere safe.'), box,
+        fill(h('h2', {}, title), h('p', {}, `It opens your notes on any ${OS.computer === 'PC' ? 'computer' : 'Mac'}. Save it in your password manager now, or write it down and keep it somewhere safe.`), box,
           h('p', { class: 'stop' }, svg('alert', 18), h('span', {}, NO_WAY)),
           h('div', { class: 'acts' }, cancel(),
             h('button', { class: 'btn', onclick: async () => { await host.call('copySecret', { text: key }); toast('Key copied. It leaves the clipboard in one minute.'); } }, svg('copy', 15), 'Copy'),
@@ -239,8 +240,8 @@ export class Locking extends EventTarget {
   async setLock(on) {
     const { host, settings } = this.app;
     const ok = on
-      ? await this.prove('Turn on the lock?', 'Olaimark will ask for your key when you open it, after a while unused and after sleep. The key is then no longer kept on this Mac, so enter your own copy now to show that you have it.', 'Turn on')
-      : await this.prove('Remove the lock?', 'Olaimark will open without asking, using the key kept in this Mac’s Keychain. Your notes stay encrypted. Enter your key to remove the lock.', 'Remove lock');
+      ? await this.prove('Turn on the lock?', `Olaimark will ask for your key when you open it, after a while unused and after sleep. The key is then no longer kept on this ${OS.computer}, so enter your own copy now to show that you have it.`, 'Turn on')
+      : await this.prove('Remove the lock?', `Olaimark will open without asking, using the key kept in ${OS.keyStore}. Your notes stay encrypted. Enter your key to remove the lock.`, 'Remove lock');
     if (!ok) return false;
     if (on) {
       try { await host.call('keyDrop', {}); } catch (e) { toast(`The lock is still off. ${e.message}`, null, 12000); return false; }
@@ -288,7 +289,7 @@ export class Locking extends EventTarget {
       await this.app.resume(this.resume);
     });
     f.go.classList.add('big');
-    const why = this.locks ? 'Only your key opens it. There is no reset.' : this.problem ? `${this.problem} Enter your key to go on.` : 'These notes are encrypted. Enter your key once, and this Mac will remember it.';
+    const why = this.locks ? 'Only your key opens it. There is no reset.' : this.problem ? `${this.problem} Enter your key to go on.` : `These notes are encrypted. Enter your key once, and this ${OS.computer} will remember it.`;
     this.paint(h('h1', {}, this.locks ? 'Olaimark is locked' : 'Enter your key'), f.form, h('p', { class: 'tip' }, why),
       h('button', { type: 'button', class: 'other', onclick: () => this.app.changeRoot() }, 'Use a different notes folder…'));
     f.input.focus();
@@ -298,7 +299,7 @@ export class Locking extends EventTarget {
 
   /** macOS is asking the person whether Olaimark may use the key, as it does after an update. */
   waiting() {
-    this.paint(h('h1', {}, 'Opening your notes'), h('p', {}, 'If macOS asks for your Mac’s login password, that’s to use the key kept in your Keychain. Choose Always Allow.'));
+    this.paint(h('h1', {}, 'Opening your notes'), h('p', {}, onWindows ? 'This takes a moment.' : 'If macOS asks for your Mac’s login password, that’s to use the key kept in your Keychain. Choose Always Allow.'));
     this.veil.hidden = false;
     this.app.appear();
   }
@@ -321,7 +322,7 @@ export class Locking extends EventTarget {
     if (first && !this.locks) {
       const how = await ask({
         title: 'Should Olaimark ask for your key?',
-        text: 'Your notes are encrypted either way. If it doesn’t ask, the key is kept in this Mac’s Keychain and your notes just open. If it asks, the key isn’t kept, and nobody at this Mac can read them without it. You can change this in Settings.',
+        text: `Your notes are encrypted either way. If it doesn’t ask, the key is kept in ${OS.keyStore} and your notes just open. If it asks, the key isn’t kept, and nobody at this ${OS.computer} can read them without it. You can change this in Settings.`,
         actions: [{ label: 'Ask each time', value: 'on' }, { label: 'Just open', main: true, value: 'off' }],
       });
       if (!how) return false;

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The notes folder, encryption and the saved key. No interface. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Olaimark.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

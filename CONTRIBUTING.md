@@ -27,7 +27,7 @@ mac/          the Mac app, in Swift
   Sources/OlaimarkCheck   checks those on a Mac before every install
   Sources/Olaimark        window, menus, folder watching, spelling
   scripts/build-app.sh    builds Olaimark.app
-windows/      the Windows app, coming soon
+windows/      the Windows app, in C# with WebView2 (preview): see windows/README.md
 assets/       the logo and icon
 scripts/      tools for both: open-locked-note.mjs opens an encrypted note without the app
 docs/         the guides and their pictures

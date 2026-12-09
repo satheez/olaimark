@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Windows (preview):** the same app for Windows 10 and 11. It opens the same notes folder and the same encrypted notes with the same key. The key is kept in Windows Credential Manager while the lock is off.
+- The interface uses each system's own words, such as File Explorer and the Recycle Bin on Windows.
+
 ## 3.0.0 – 9 December 2026
 
 The first public release.
