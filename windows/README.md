@@ -1,6 +1,6 @@
 # Olaimark for Windows
 
-**Preview.** It uses the same interface as the Mac app (`../web`), opens the same notes folder, and reads the same encrypted notes with the same key. So you can use Olaimark on a Mac and a Windows PC with one folder in iCloud Drive, Google Drive, Dropbox or OneDrive.
+It uses the same interface as the Mac app (`../web`), opens the same notes folder, and reads the same encrypted notes with the same key. So you can use Olaimark on a Mac and a Windows PC with one folder in iCloud Drive, Google Drive, Dropbox or OneDrive.
 
 Needs Windows 10 or 11, 64-bit (Intel/AMD or Arm), with the Microsoft Edge WebView2 Runtime. Windows 11 has it already, and so do most Windows 10 PCs.
 

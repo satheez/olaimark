@@ -63,7 +63,7 @@ jobs:
 
           **Mac:** download **Olaimark-$V.zip**, open it, and drag Olaimark into Applications. The first time you open it, macOS blocks it, because Olaimark isn't registered with Apple's paid developer program. Go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Needs macOS 14 or later.
 
-          **Windows (preview):** download **Olaimark-$V-windows-x64.zip**, or **-arm64** for an Arm PC, unzip it and open **Olaimark.exe**. If Windows says it protected your PC, click **More info**, then **Run anyway**. Needs Windows 10 or 11.
+          **Windows:** download **Olaimark-$V-windows-x64.zip**, or **-arm64** for an Arm PC, unzip it and open **Olaimark.exe**. If Windows says it protected your PC, click **More info**, then **Run anyway**. Needs Windows 10 or 11.
 
           The [README](https://github.com/$GITHUB_REPOSITORY#install) has more help.
 
@@ -74,7 +74,14 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "Olaimark-$V.zip" "Olaimark-$V.zip.sha256" --title "Olaimark $V" --notes-file notes.md
+        # The release may already exist, if it was made on GitHub's website: then fill it in.
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "Olaimark-$V.zip" "Olaimark-$V.zip.sha256" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "Olaimark $V" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" "Olaimark-$V.zip" "Olaimark-$V.zip.sha256" --title "Olaimark $V" --notes-file notes.md
+          fi
 
   windows:
     needs: release

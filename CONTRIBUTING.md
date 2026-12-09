@@ -79,7 +79,7 @@ GitHub runs all of these on every pull request.
 
 ## Making a release
 
-1. Update the version in `mac/Resources/Info.plist`: `CFBundleShortVersionString` (for example 3.1.0) and `CFBundleVersion` (add 1).
+1. Update the version in `mac/Resources/Info.plist`: `CFBundleShortVersionString` (for example 3.2.0) and `CFBundleVersion` (add 1). Put the same version in `windows/Directory.Build.props`.
 2. Add a section for it at the top of `CHANGELOG.md`.
 3. Commit, then tag and push:
 

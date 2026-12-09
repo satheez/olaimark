@@ -2,10 +2,11 @@
 
 <h1 align="center">Olaimark</h1>
 
-<p align="center"><b>Private notes for Mac, in English and Tamil.</b><br>Saved as files in a folder you choose, synced by the service you already use, and encrypted with a key only you hold.</p>
+<p align="center"><b>Private notes for Mac and Windows, in English and Tamil.</b><br>Saved as files in a folder you choose, synced by the service you already use, and encrypted with a key only you hold.</p>
 
 <p align="center">
-  <a href="https://github.com/satheez/olaimark/releases/latest"><b>Download for Mac</b></a> ·
+  <a href="#on-a-mac"><b>Download for Mac</b></a> ·
+  <a href="#on-windows"><b>Download for Windows</b></a> ·
   <a href="docs/GUIDE.md">User guide</a> ·
   <a href="docs/ENCRYPTION.md">How encryption works</a>
 </p>
@@ -14,6 +15,7 @@
   <a href="https://github.com/satheez/olaimark/releases/latest"><img src="https://img.shields.io/github/v/release/satheez/olaimark?label=version" alt="Latest version"></a>
   <a href="https://github.com/satheez/olaimark/actions/workflows/ci.yml"><img src="https://github.com/satheez/olaimark/actions/workflows/ci.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-informational" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-informational" alt="Windows 10 or 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
 </p>
 
@@ -24,12 +26,12 @@
 
 ஓலை (olai) is the palm leaf that Tamil was written on for centuries.
 
-> **Windows version coming soon.** It will open the same notes folder, so you'll be able to move between Mac and Windows with the same notes and the same key.
+> **Mac and Windows, one set of notes.** Both open the same folder and the same encrypted notes with the same key, so you can switch between them freely. The Windows version is new: [tell us](https://github.com/satheez/olaimark/issues/new/choose) if anything doesn't work.
 
 ## Why Olaimark
 
 - **Your notes stay yours.** Each note is a file in a folder you choose, not in someone else's database. There's no account, no tracking and no subscription.
-- **Works with your cloud.** Keep the folder in iCloud Drive, Google Drive, Dropbox, OneDrive or any service that syncs a folder on your Mac. Olaimark has no server of its own.
+- **Works with your cloud.** Keep the folder in iCloud Drive, Google Drive, Dropbox, OneDrive or any service that syncs a folder on your computer. Olaimark has no server of its own.
 - **Encrypted with a key only you hold.** Your sync service, or anyone who gets the files, sees only scrambled text. There's no reset and no back door.
 - **English and Tamil, side by side.** Spelling is checked in both, and lists can be numbered ௧, ௨, ௩.
 - **A clean editor.** You see formatted text, never Markdown symbols, but the files stay ordinary Markdown that other apps can read.
@@ -69,13 +71,19 @@
 
 ## Install
 
-Olaimark needs macOS 14 Sonoma or later, on Apple silicon or Intel.
+Download from the [latest release](https://github.com/satheez/olaimark/releases/latest). Pick the file for your computer:
 
-1. Download **Olaimark-x.y.z.zip** from the [latest release](https://github.com/satheez/olaimark/releases/latest) and open it.
+| Computer | File |
+|---|---|
+| Mac, Apple silicon or Intel (macOS 14 Sonoma or later) | `Olaimark-x.y.z.zip` |
+| Windows 10 or 11, most PCs (Intel or AMD) | `Olaimark-x.y.z-windows-x64.zip` |
+| Windows 11 on Arm (Surface Pro X, Snapdragon laptops) | `Olaimark-x.y.z-windows-arm64.zip` |
+
+### On a Mac
+
+1. Download **Olaimark-x.y.z.zip** and open it.
 2. Drag **Olaimark** into your **Applications** folder.
 3. Open it. The first time, macOS stops it, as explained below.
-
-### The first time you open it
 
 Olaimark is free, so it isn't registered with Apple's paid developer program. macOS therefore can't check it, and blocks it the first time. To allow it:
 
@@ -97,6 +105,20 @@ xattr -dr com.apple.quarantine /Applications/Olaimark.app
 Then open Olaimark again.
 </details>
 
+### On Windows
+
+1. Download **Olaimark-x.y.z-windows-x64.zip**, or **-arm64** for an Arm PC.
+2. Right-click the file, choose **Extract All…**, and extract it somewhere to keep, such as your **Documents** folder. Don't run Olaimark from inside the zip.
+3. In the extracted **Olaimark** folder, open **Olaimark.exe**.
+4. The first time, Windows says it protected your PC, because Olaimark isn't signed with a paid certificate. Click **More info**, then **Run anyway**. You only do this once.
+5. To find it easily later, right-click **Olaimark.exe** and choose **Pin to Start** or **Pin to taskbar**.
+
+Keep the **web** folder next to Olaimark.exe: it holds the app's interface.
+
+Olaimark uses the Microsoft Edge WebView2 Runtime, which Windows 11 and up-to-date Windows 10 PCs already have. If it's missing, Olaimark offers to open Microsoft's download page.
+
+To update, extract the new version over the old folder. Your notes and settings aren't inside it, so they stay as they are.
+
 Each release lists a SHA-256 checksum, so you can check that the download wasn't changed. You can also build Olaimark from the source code yourself: see [Building from source](#building-from-source).
 
 ## Getting started
@@ -112,11 +134,11 @@ The [user guide](docs/GUIDE.md) explains the rest.
 | | Lock off | Lock on |
 |---|---|---|
 | Files in your cloud folder | Encrypted | Encrypted |
-| Where the key is kept | Your Mac's Keychain | Nowhere. You type it in |
+| Where the key is kept | The Mac's Keychain, or Windows Credential Manager | Nowhere. You type it in |
 | Opening Olaimark | Your notes just open | It asks for your key |
 | Locks by itself | No | After 5 minutes unused (you can change this), on sleep and on quit |
 
-**To get your notes back** on another Mac or after a reinstall: install Olaimark, choose the same folder and enter your key.
+**To get your notes back** on another computer, Mac or Windows, or after a reinstall: install Olaimark, choose the same folder and enter your key.
 
 **Keep two copies of your key.** Nobody can reset it, including the person who made Olaimark. [How encryption works](docs/ENCRYPTION.md) explains what is protected and what isn't.
 
@@ -128,19 +150,20 @@ The [user guide](docs/GUIDE.md) explains the rest.
 - Opening a note never changes its file. Editing rewrites only the paragraphs you touched.
 - Tables, HTML and maths from other Markdown apps are shown as source text and kept as they are.
 
-Settings, your own spelling words and the Tamil dictionary stay on your Mac, in `~/Library/Application Support/Olaimark`.
+Settings, your own spelling words and the Tamil dictionary stay on your computer: in `~/Library/Application Support/Olaimark` on a Mac, and in `%APPDATA%\Olaimark` on Windows.
 
 ## Building from source
-
-You need macOS 14 or later and Apple's Command Line Tools (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/satheez/olaimark.git
 cd olaimark
-mac/scripts/build-app.sh --install
 ```
 
-Or double-click **Install Olaimark.command** in the `mac` folder. Before it installs anything, the build checks encryption and saving on your Mac. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the project fits together, including the shared code that the Windows version will use.
+**Mac:** you need macOS 14 or later and Apple's Command Line Tools (`xcode-select --install`). Run `mac/scripts/build-app.sh --install`, or double-click **Install Olaimark.command** in the `mac` folder.
+
+**Windows:** you need the [.NET 10 SDK](https://dotnet.microsoft.com/download). In PowerShell, run `./windows/build.ps1`. The app is then in `windows/out/x64`.
+
+Before building the app, both check encryption and saving on your computer. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the project fits together.
 
 ## Help and feedback
 
