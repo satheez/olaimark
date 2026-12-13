@@ -7,6 +7,7 @@ import { read, write } from './markdown.js';
 import { metaOf, setMeta, tagKey, uniqueTags } from './meta.js';
 import { cleanTitle, dirOf, freePath, isLocked, join, key, nameOf, randomName, splitExt, stamp, titleFrom } from './names.js';
 import { textOf } from './model.js';
+import { Layout } from './layout.js';
 
 /** Thrown when a locked note is needed and its key hasn't been entered. */
 export class ShutError extends Error {
@@ -21,6 +22,7 @@ export class Library extends EventTarget {
     this.root = null;
     this.notes = new Map();
     this.folders = new Set();
+    this.layout = new Layout(host);
     this.cur = null;
     this.queue = Promise.resolve();
     this.epoch = 0; // goes up each time the app is locked
@@ -97,7 +99,9 @@ export class Library extends EventTarget {
       this.notes = new Map();
       this.folders = new Set();
       this.loaded = false;
+      this.layout = new Layout(this.host);
       await this.scan();
+      await this.layout.load().catch(() => {});
       this.loaded = true;
       this.emit('list');
       return root;
@@ -108,7 +112,12 @@ export class Library extends EventTarget {
     if (!this.root) return Promise.resolve();
     // Many files can change at once. One more scan covers all of them.
     if (this.waiting) return this.waiting;
-    this.waiting = this.run(() => { this.waiting = null; return this.scan(); }).catch((e) => this.emit('problem', { what: 'scan', message: e.message }));
+    this.waiting = this.run(async () => {
+      this.waiting = null;
+      await this.scan();
+      // Another computer may have arranged the folders.
+      if (await this.layout.load().catch(() => false)) this.emit('layout');
+    }).catch((e) => this.emit('problem', { what: 'scan', message: e.message }));
     return this.waiting;
   }
 
@@ -689,6 +698,7 @@ export class Library extends EventTarget {
         this.notes.set(n.path, n);
       }
       if (this.cur) this.cur.dir = swap(this.cur.dir);
+      this.layout.moved(path, to).catch((e) => this.emit('problem', { what: 'layout', message: e.message }));
       this.emit('list');
       return to;
     });

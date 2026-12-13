@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.0 – 13 December 2026
+
+- **Put folders in your own order:** drag a folder near the top or bottom edge of another folder, and a line shows where it goes. Dropping it on the middle of a folder still puts it inside. **Sort these folders A to Z** in a folder's menu goes back to A to Z.
+- **Folder order, icons and colours now sync.** They're kept in a small hidden file, `.olaimark.json`, at the top of your notes folder, so every computer and both the Mac and Windows apps show the same folders. Icons and colours set in 3.3.0 move there by themselves.
+
 ## 3.3.0 – 13 December 2026
 
 - **New folders** go inside the selected folder. To make one at the top level, click an empty part of the sidebar first: that unselects the folder. This replaces the folder picker in 3.2.0.

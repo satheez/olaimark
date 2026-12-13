@@ -17,12 +17,16 @@ with sync_playwright() as pw:
     folders = lambda: p.evaluate("()=>[...olaimark.app.lib.folders].sort()")
     title = lambda: p.input_value('#title')
     go = lambda s: (p.click(f'.row[data-scope="{s}"]'), p.wait_for_timeout(150))
-    def drag(src, dst):
+    def drag(src, dst, edge=None):
         p.locator(src).first.scroll_into_view_if_needed()
         a, z = p.locator(src).first.bounding_box(), p.locator(dst).first.bounding_box()
-        p.mouse.move(a['x'] + 30, a['y'] + a['height'] / 2); p.mouse.down()
-        for i in range(1, 9): p.mouse.move(a['x'] + 30 + (z['x'] + 40 - a['x'] - 30) * i / 8, a['y'] + a['height'] / 2 + (z['y'] + z['height'] / 2 - a['y'] - a['height'] / 2) * i / 8); p.wait_for_timeout(15)
+        y0, y1 = a['y'] + a['height'] / 2, z['y'] + {'top': 3, 'bottom': z['height'] - 3}.get(edge, z['height'] / 2)
+        p.mouse.move(a['x'] + 30, y0); p.mouse.down()
+        for i in range(1, 9): p.mouse.move(a['x'] + 30 + (z['x'] + 40 - a['x'] - 30) * i / 8, y0 + (y1 - y0) * i / 8); p.wait_for_timeout(15)
         p.mouse.up(); p.wait_for_timeout(250)
+    tree = lambda: p.evaluate("()=>[...document.querySelectorAll('#side [data-tree]')].map(e=>e.dataset.scope)")
+    top = lambda: [t for t in tree() if '/' not in t]
+    layout = lambda: __import__('json').loads(file('.olaimark.json') or '{}')
 
     # 1. A new folder goes inside the selected folder; with none selected, at the top
     go('Family'); p.click('[data-drop="top"] .ib'); p.wait_for_timeout(80)
@@ -89,9 +93,26 @@ with sync_playwright() as pw:
     # 6. Folders have their own icon and colour, which follow them
     p.click('.row[data-scope="Recipes"]', button='right'); p.click('.menu >> text=Icon and colour…'); p.wait_for_timeout(120)
     p.click('.dress [title="Pink"]'); p.click('.dress [aria-label="book"]'); p.wait_for_timeout(80); p.screenshot(path=OUT / 'folder-look.png'); k.press('Escape')
-    eq('a folder gets an icon and colour', [p.evaluate("()=>olaimark.app.settings.get('folderLooks').Recipes"), p.locator('.row[data-scope="Recipes"] .ii[style*="color"]').count()], [{'color': 'pink', 'icon': 'book'}, 1])
-    p.click('.row[data-scope="Recipes"]', button='right'); p.click('.menu >> text=Rename…'); p.fill('dialog input', 'Cooking'); k.press('Enter'); p.wait_for_timeout(200)
-    eq('and keeps them when renamed', p.evaluate("()=>olaimark.app.settings.get('folderLooks')"), {'Cooking': {'color': 'pink', 'icon': 'book'}})
+    eq('a folder gets an icon and colour, kept in the notes folder so it syncs', [layout().get('looks', {}).get('Recipes'), p.locator('.row[data-scope="Recipes"] .ii[style*="color"]').count()], [{'color': 'pink', 'icon': 'book'}, 1])
+    p.click('.row[data-scope="Recipes"]', button='right'); p.click('.menu >> text=Rename…'); p.fill('dialog input', 'Cooking'); k.press('Enter'); p.wait_for_timeout(250)
+    eq('and keeps them when renamed', layout()['looks'], {'Cooking': {'color': 'pink', 'icon': 'book'}})
+    eq('the settings file is never listed as a note', p.locator('.nt[data-path=".olaimark.json"]').count(), 0)
+
+    # 7. Folders can be put in any order
+    eq('folders start A to Z', top(), ['Clients', 'Cooking', 'Empty', 'Work'])
+    drag('.row[data-tree][data-scope="Work"]', '.row[data-tree][data-scope="Clients"]', 'top')
+    eq('dropped on the top edge of a folder, it goes before it', [top(), 'Work' in folders()], [['Work', 'Clients', 'Cooking', 'Empty'], True])
+    drag('.row[data-tree][data-scope="Clients"]', '.row[data-tree][data-scope="Empty"]', 'bottom')
+    eq('on the bottom edge, after it', top(), ['Work', 'Cooking', 'Empty', 'Clients'])
+    eq('the order is kept in the notes folder', layout()['order'][''], ['Work', 'Cooking', 'Empty', 'Clients'])
+    p.screenshot(path=OUT / 'folder-order.png')
+    drag('.row[data-tree][data-scope="Empty"]', '.row[data-tree][data-scope="Work/Family"]', 'top')
+    eq('a folder can go between folders of another level, which moves it there', ['Work/Empty' in folders(), [t for t in tree() if t.startswith('Work/') and t.count('/') == 1]], [True, ['Work/Empty', 'Work/Family']])
+    p.click('.row[data-scope="Cooking"]', button='right'); p.click('.menu >> text=Sort these folders A to Z'); p.wait_for_timeout(250)
+    eq('and the order can go back to A to Z', ['' in layout()['order'], top()], [False, ['Clients', 'Cooking', 'Work']])
+    p.evaluate("()=>{const f=olaimark.app.host.fs.files;const o=JSON.parse(f.get('.olaimark.json').text);o.order['']=['Work','Cooking'];f.set('.olaimark.json',{text:JSON.stringify(o),mtime:9e12,ctime:1});}")
+    p.evaluate("()=>olaimark.app.lib.refresh()"); p.wait_for_timeout(300)
+    eq('an order set on another computer shows up', top(), ['Work', 'Cooking', 'Clients'])
     b.close()
 
 print('\nFAILED: ' + ', '.join(fails) if fails else '\nAll good')
