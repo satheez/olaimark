@@ -27,7 +27,7 @@ jobs:
           sudo apt-get install -y hunspell-en-us fonts-noto-core
           cd web && npm install
           pip install playwright
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium webkit
       - name: The built interface matches the source
         run: |
           cd web && node build.mjs
@@ -42,6 +42,8 @@ jobs:
           python3 dev/e2e_lock.py "$RUNNER_TEMP"
           python3 dev/e2e_windows.py "$RUNNER_TEMP"
           python3 dev/e2e_folders.py "$RUNNER_TEMP"
+          # The Mac app runs the interface in WebKit, so dragging and the rest are checked there too.
+          BROWSER=webkit python3 dev/e2e_folders.py "$RUNNER_TEMP"
 
   mac:
     name: Mac app

@@ -158,10 +158,11 @@ const isFolder = (s) => !s.startsWith(':');
 const tagOf = (s) => (s.startsWith(':tag:') ? s.slice(5) : null);
 const viewOf = (s) => (s.startsWith(':view:') ? get('views').find((v) => v.id === s.slice(6)) : null);
 const lookOf = (tag) => get('looks')[tagKey(tag)] || {};
+const folderLook = (f) => get('folderLooks')[f] || {};
 const hasTag = (n, tag) => n.tags.some((t) => tagKey(t) === tagKey(tag));
 const scopeName = (s) => BUILT[s]?.[0] || tagOf(s) || viewOf(s)?.name || nameOf(s);
-const scopeIcon = (s) => BUILT[s]?.[1] || (tagOf(s) ? lookOf(tagOf(s)).icon || 'hash' : s.startsWith(':view:') ? 'view' : 'folder');
-const scopeColor = (s) => (tagOf(s) ? COLORS[lookOf(tagOf(s)).color] || '' : s === ':starred' ? 'var(--thread)' : '');
+const scopeIcon = (s) => BUILT[s]?.[1] || (tagOf(s) ? lookOf(tagOf(s)).icon || 'hash' : s.startsWith(':view:') ? 'view' : folderLook(s).icon || 'folder');
+const scopeColor = (s) => (tagOf(s) ? COLORS[lookOf(tagOf(s)).color] || '' : s === ':starred' ? 'var(--thread)' : isFolder(s) ? COLORS[folderLook(s).color] || '' : '');
 const scopeThere = (s) => !!BUILT[s] || !!viewOf(s) || (tagOf(s) ? lib.tags().some((t) => tagKey(t.name) === tagKey(tagOf(s))) || [...lib.notes.values()].some((n) => n.shut) : lib.folders.has(s));
 
 function inScope(n, s = get('scope')) {
@@ -215,7 +216,7 @@ function drawSide() {
     ...(tagFilter ? [] : [...Object.keys(BUILT).map((id) => row(id)), ...get('views').map((v) => row(`:view:${v.id}`))]),
     ...(favorites.length ? part('favorites', 'Favourites', favorites.map((f) => row(f))) : []),
     ...part('tags', 'Tags', tags.map((t) => row(`:tag:${t.name}`)), null, tagFilter ? 'No tags match.' : 'Add tags under a note’s title. A note can have several.'),
-    ...part('folders', 'Folders', found, iconButton('plus', 'New folder', () => newFolder(''), { size: 16 }), tagFilter ? 'No folders match.' : 'Each one is a real folder on your disk.'),
+    ...part('folders', 'Folders', found, iconButton('plus', isFolder(scope) ? `New folder inside “${nameOf(scope)}”` : 'New folder', () => newFolder(isFolder(scope) ? scope : ''), { size: 16 }), tagFilter ? 'No folders match.' : 'Each one is a real folder on your disk.'),
   ].filter(Boolean));
   sideBody.scrollTop = top;
   if (typing) filterBox.focus();
@@ -256,7 +257,12 @@ async function followScope() {
 function rescope(from, to) {
   const swap = (x) => (x === from ? to : isFolder(from) && x.startsWith(`${from}/`) ? (to && to + x.slice(from.length)) : x);
   set('favorites', [...new Set(get('favorites').map(swap).filter(Boolean))]);
-  if (isFolder(from)) set('closedFolders', [...new Set(get('closedFolders').map(swap).filter(Boolean))]);
+  if (isFolder(from)) {
+    set('closedFolders', [...new Set(get('closedFolders').map(swap).filter(Boolean))]);
+    const looks = {};
+    for (const [f, v] of Object.entries(get('folderLooks'))) if (swap(f)) looks[swap(f)] = v;
+    set('folderLooks', looks);
+  }
   const now = swap(get('scope'));
   if (now !== get('scope')) setScope(now || ':all');
 }
@@ -303,14 +309,16 @@ const tagMenu = (tag, favorite) => [
 /** A tag can be inside locked notes, which can only be changed with the key. */
 const everyNote = async () => ![...lib.notes.values()].some((n) => n.shut) || lock.need();
 
-function dress(tag) {
-  const now = lookOf(tag);
-  const save = (patch) => { set('looks', { ...get('looks'), [tagKey(tag)]: { ...lookOf(tag), ...patch } }); drawTags(); drawList(); };
-  const at = sideBody.querySelector(`[data-scope="${CSS.escape(`:tag:${tag}`)}"]`) || sideBody;
+const dress = (tag) => pickLook({ now: lookOf(tag), scope: `:tag:${tag}`, icons: LOOKS, save: (patch) => { set('looks', { ...get('looks'), [tagKey(tag)]: { ...lookOf(tag), ...patch } }); drawTags(); drawList(); } });
+const dressFolder = (f) => pickLook({ now: folderLook(f), scope: f, icons: ['folder', ...LOOKS.filter((k) => k !== 'hash')], fallback: 'folder', save: (patch) => { set('folderLooks', { ...get('folderLooks'), [f]: { ...folderLook(f), ...patch } }); drawList(); } });
+
+/** The icon and colour of a tag or a folder, in the sidebar. Kept in this computer's settings. */
+function pickLook({ now, scope, icons, save, fallback = 'hash' }) {
+  const at = sideBody.querySelector(`[data-scope="${CSS.escape(scope)}"]`) || sideBody;
   const one = (on, props, ...kids) => h('button', { role: 'radio', 'aria-checked': String(on), ...props, onmousedown: (e) => e.preventDefault(), onclick: (e) => { props.pick(); for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-checked', String(x === e.currentTarget)); } }, ...kids);
   popover(h('div', { class: 'pop dress' },
     h('div', { class: 'dots', role: 'radiogroup', 'aria-label': 'Colour' }, Object.entries(COLORS).map(([k, v]) => one((now.color || 'none') === k, { title: k === 'none' ? 'No colour' : k[0].toUpperCase() + k.slice(1), 'aria-label': k, style: `--c:${v || 'var(--ink-3)'}`, pick: () => save({ color: k }) }))),
-    h('div', { class: 'grid', role: 'radiogroup', 'aria-label': 'Icon' }, LOOKS.map((k) => one((now.icon || 'hash') === k, { class: 'ib', title: k, 'aria-label': k, pick: () => save({ icon: k }) }, svg(k, 18))))), at);
+    h('div', { class: 'grid', role: 'radiogroup', 'aria-label': 'Icon' }, icons.map((k) => one((now.icon || fallback) === k, { class: 'ib', title: k, 'aria-label': k, pick: () => save({ icon: k }) }, svg(k, 18))))), at);
 }
 
 async function keepView() {
@@ -327,15 +335,20 @@ async function keepView() {
   setScope(`:view:${id}`);
 }
 
-const folderChoices = () => [{ value: '', label: 'Top level' }, ...[...lib.folders].sort((a, b) => a.localeCompare(b, ['en', 'ta'], { numeric: true })).map((f) => ({ value: f, label: f.split('/').join(' / ') }))];
-
-/** A new folder goes at the top level unless another place is picked in the dialog. */
+/** A new folder goes inside the selected folder. With none selected, it goes at the top level;
+ *  clicking an empty part of the sidebar unselects a folder. */
 async function newFolder(parent = '') {
-  const r = await ask({ title: 'New folder', input: '', placeholder: 'Folder name', choose: { label: 'In', options: folderChoices(), value: parent }, actions: [{ label: 'Create', main: true }] });
-  if (!r?.value?.trim()) return;
-  const path = await attempt(lib.newFolder(r.choice, r.value));
+  const name = await ask({ title: parent ? `New folder inside “${nameOf(parent)}”` : 'New folder', text: parent ? 'For a folder at the top level, cancel and click an empty part of the sidebar first.' : undefined, input: '', placeholder: 'Folder name', actions: [{ label: 'Create', main: true }] });
+  if (!name?.trim()) return;
+  const path = await attempt(lib.newFolder(parent, name));
   if (path) setScope(path);
 }
+
+// Clicking where there is nothing in the sidebar unselects a folder, so new folders go at the top.
+sideBody.addEventListener('click', (e) => {
+  if (e.target.closest('button, input, a, .row, .side-h') || !isFolder(get('scope'))) return;
+  setScope(':all');
+});
 
 async function moveFolder(f, to) {
   if (dirOf(f) === to) return;
@@ -349,6 +362,7 @@ const folderMenu = (f) => [
   { label: 'New note here', icon: 'compose', run: () => newNote(f) },
   { label: 'New folder inside…', icon: 'folderPlus', run: () => newFolder(f) },
   { label: 'Move to…', icon: 'folderInput', run: () => folderMoveMenu(f) },
+  { label: 'Icon and colour…', icon: 'swatch', run: () => dressFolder(f) },
   { label: 'Export folder…', icon: 'download', run: () => exportNotes(notesIn(f), `${nameOf(f)}.zip`, dirOf(f)) },
   '-',
   {
@@ -536,7 +550,7 @@ function folderMoveMenu(f) {
   const at = sideBody.querySelector(`[data-scope="${CSS.escape(f)}"]`) || sideBody;
   menu([{ head: `Move “${nameOf(f)}” to` },
     { label: 'Top level', icon: 'folder', on: !dirOf(f), run: () => moveFolder(f, '') },
-    ...[...lib.folders].filter((x) => x !== f && !x.startsWith(`${f}/`)).sort((a, b) => a.localeCompare(b)).map((x) => ({ label: x.split('/').join(' / '), icon: 'folder', on: dirOf(f) === x, run: () => moveFolder(f, x) }))], at);
+    ...[...lib.folders].filter((x) => x !== f && !x.startsWith(`${f}/`)).sort((a, b) => a.localeCompare(b)).map((x) => ({ label: x.split('/').join(' / '), icon: folderLook(x).icon || 'folder', on: dirOf(f) === x, run: () => moveFolder(f, x) }))], at);
 }
 
 function dropOn(n, s) {
@@ -608,7 +622,7 @@ const noteMenu = (n, inBar) => (n.shut ? [
 function moveMenu(n, inBar) {
   const at = inBar ? moreButton : listBox.querySelector(`[data-path="${CSS.escape(n.path)}"]`) || moreButton;
   menu([{ head: 'Move to' }, { label: 'Not in a folder', icon: 'notes', on: !n.dir, run: () => moveNote(n, '') },
-    ...[...lib.folders].sort((a, b) => a.localeCompare(b)).map((f) => ({ label: f.split('/').join(' / '), icon: 'folder', on: n.dir === f, run: () => moveNote(n, f) })),
+    ...[...lib.folders].sort((a, b) => a.localeCompare(b)).map((f) => ({ label: f.split('/').join(' / '), icon: folderLook(f).icon || 'folder', on: n.dir === f, run: () => moveNote(n, f) })),
     '-', { label: 'New folder…', icon: 'folderPlus', run: async () => {
       const name = await ask({ title: 'New folder', input: '', placeholder: 'Folder name', actions: [{ label: 'Create and move', main: true }] });
       const p = name?.trim() && await attempt(lib.newFolder('', name));
@@ -1312,7 +1326,7 @@ function command(id) {
   const run = {
     new: () => newNote(),
     lock: () => lock.lock(true),
-    newFolder: () => newFolder(''),
+    newFolder: () => newFolder(isFolder(get('scope')) ? get('scope') : ''),
     quick: () => quickOpen(),
     star: () => toggleMark('starred'),
     archive: () => lib.cur?.note && archive(lib.cur.note),
@@ -1373,7 +1387,7 @@ settings.addEventListener('change', (e) => {
   if (['theme', 'accent', 'font', 'size', 'leading', 'width', 'lines', 'sidebar', 'list', 'sideWidth', 'listWidth', 'toolbar', 'shortcuts', 'numberStyle'].includes(k)) look();
   if (k === 'theme') host.call('theme', { theme: get('theme') });
   if (['sort', 'dir', 'group', 'subfolders', 'lines', 'collapsed', 'scope'].includes(k)) drawList();
-  if (['scope', 'subfolders', 'closedFolders', 'closedParts', 'favorites', 'views', 'looks'].includes(k)) drawSide();
+  if (['scope', 'subfolders', 'closedFolders', 'closedParts', 'favorites', 'views', 'looks', 'folderLooks'].includes(k)) drawSide();
   if (['spelling', 'englishOn', 'tamilOn', 'words'].includes(k)) spell.soon(0);
   if (k === 'english') spell.reset();
   if (k === 'count') drawStatus();

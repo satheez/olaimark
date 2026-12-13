@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.0 – 13 December 2026
+
+- **New folders** go inside the selected folder. To make one at the top level, click an empty part of the sidebar first: that unselects the folder. This replaces the folder picker in 3.2.0.
+- **Folder icons and colours:** right-click a folder and choose **Icon and colour…**, as for tags.
+- Dragging is now also tested in WebKit, the engine the Mac app uses.
+
 ## 3.2.0 – 13 December 2026
 
 - **Read only:** make any note read only from its menu, or with ⇧⌘R (Ctrl+Shift+R on Windows). It can be read, selected and copied, but not changed until you make it writable again. No key is needed, and the setting travels with the note to your other computers.
