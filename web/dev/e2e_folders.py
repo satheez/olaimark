@@ -1,6 +1,6 @@
 """New folders, dragging, the note shown for a folder, read only and export, through the real interface.
 python3 dev/e2e_folders.py [OUTDIR]"""
-import sys, pathlib, base64, io, zipfile
+import sys, os, pathlib, base64, io, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent)); OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp')
 from shots import page
 from playwright.sync_api import sync_playwright
@@ -11,7 +11,7 @@ def eq(name, got, want=True):
     print('ok  ' if ok else 'FAIL', name, '' if ok else f'\n   got  {got!r}\n   want {want!r}')
 
 with sync_playwright() as pw:
-    b = pw.chromium.launch(); p = page(b, {'theme': 'light', 'saveDelay': 80}, size=(1280, 1000)); k = p.keyboard
+    b = getattr(pw, os.environ.get('BROWSER', 'chromium')).launch(); print('browser:', b.browser_type.name); p = page(b, {'theme': 'light', 'saveDelay': 80}, size=(1280, 1000)); k = p.keyboard
     files = lambda: p.evaluate("async()=>{await olaimark.app.lib.save();return Object.keys(olaimark.app.host.files()).sort()}")
     file = lambda path: p.evaluate("async p=>{await olaimark.app.lib.save();return olaimark.app.host.files()[p]}", path)
     folders = lambda: p.evaluate("()=>[...olaimark.app.lib.folders].sort()")
@@ -24,14 +24,17 @@ with sync_playwright() as pw:
         for i in range(1, 9): p.mouse.move(a['x'] + 30 + (z['x'] + 40 - a['x'] - 30) * i / 8, a['y'] + a['height'] / 2 + (z['y'] + z['height'] / 2 - a['y'] - a['height'] / 2) * i / 8); p.wait_for_timeout(15)
         p.mouse.up(); p.wait_for_timeout(250)
 
-    # 1. A new folder goes at the top, even with another folder open
-    go('Work'); p.click('[data-drop="top"] [aria-label="New folder"]'); p.wait_for_timeout(80)
-    eq('the dialog starts at the top level', p.eval_on_selector('dialog select', 'e=>e.value'), '')
+    # 1. A new folder goes inside the selected folder; with none selected, at the top
+    go('Family'); p.click('[data-drop="top"] .ib'); p.wait_for_timeout(80)
+    eq('the dialog says where it goes', p.inner_text('dialog h2'), 'New folder inside “Family”')
     p.screenshot(path=OUT / 'new-folder.png')
+    k.type('Kids'); k.press('Enter'); p.wait_for_timeout(150)
+    eq('made inside the selected folder', 'Family/Kids' in folders())
+    box = p.locator('#side .body').bounding_box(); p.mouse.click(box['x'] + 60, box['y'] + box['height'] - 16); p.wait_for_timeout(150)
+    eq('clicking empty space in the sidebar unselects the folder', p.evaluate("()=>olaimark.app.settings.get('scope')"), ':all')
+    p.click('[data-drop="top"] .ib'); p.wait_for_timeout(80); eq('then the dialog says nothing about inside', p.inner_text('dialog h2'), 'New folder')
     k.type('Recipes'); k.press('Enter'); p.wait_for_timeout(150)
-    eq('made at the top', 'Recipes' in folders() and 'Work/Recipes' not in folders())
-    p.evaluate("()=>olaimark.command('newFolder')"); p.wait_for_timeout(80); p.select_option('dialog select', 'Family'); k.type('Kids'); k.press('Enter'); p.wait_for_timeout(150)
-    eq('or inside the one picked', 'Family/Kids' in folders())
+    eq('and the folder goes at the top', 'Recipes' in folders())
 
     # 2. Dragging
     drag('.row[data-scope="Work/Clients"]', '[data-drop="top"]')
@@ -82,6 +85,13 @@ with sync_playwright() as pw:
     p.click('.row[data-scope=":all"]', button='right'); p.click('.menu >> text=Export all notes…'); p.wait_for_timeout(300); z = unzip(exported()['data'])
     eq('everything exports, except the Trash', [len(z), 'Garden.md' in z], [len([f for f in files() if not f.startswith('.')]), True])
     p.screenshot(path=OUT / 'exported.png')
+
+    # 6. Folders have their own icon and colour, which follow them
+    p.click('.row[data-scope="Recipes"]', button='right'); p.click('.menu >> text=Icon and colour…'); p.wait_for_timeout(120)
+    p.click('.dress [title="Pink"]'); p.click('.dress [aria-label="book"]'); p.wait_for_timeout(80); p.screenshot(path=OUT / 'folder-look.png'); k.press('Escape')
+    eq('a folder gets an icon and colour', [p.evaluate("()=>olaimark.app.settings.get('folderLooks').Recipes"), p.locator('.row[data-scope="Recipes"] .ii[style*="color"]').count()], [{'color': 'pink', 'icon': 'book'}, 1])
+    p.click('.row[data-scope="Recipes"]', button='right'); p.click('.menu >> text=Rename…'); p.fill('dialog input', 'Cooking'); k.press('Enter'); p.wait_for_timeout(200)
+    eq('and keeps them when renamed', p.evaluate("()=>olaimark.app.settings.get('folderLooks')"), {'Cooking': {'color': 'pink', 'icon': 'book'}})
     b.close()
 
 print('\nFAILED: ' + ', '.join(fails) if fails else '\nAll good')

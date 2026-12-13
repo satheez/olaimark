@@ -66,7 +66,7 @@ How numbers look is up to you, in **Settings > Writing**: 1, a, i by level, or 1
 
 **Tags.** Click **Add tag** under a note's title. A note can have several. Right-click a tag in the sidebar to rename it, give it an icon and colour, or add it to Favourites.
 
-**Folders.** Click **+** next to Folders in the sidebar. A new folder goes at the top level; to put it inside another folder, pick that folder under **In**. Folders are real folders on your disk.
+**Folders.** Click **+** next to Folders in the sidebar. With a folder selected, the new folder goes inside it. To make one at the top level, first click an empty part of the sidebar, which unselects the folder. Right-click a folder and choose **Icon and colour…** to make it easier to spot. Folders are real folders on your disk.
 
 **Moving notes and folders.** Drag a note onto a folder, or use **Move to…** in its menu. Drag a folder onto another folder to put it inside, or onto the **Folders** heading to move it back to the top. Notes can also be dragged onto a tag, **Starred**, **Archived** or **Trash**.
 

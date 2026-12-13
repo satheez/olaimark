@@ -43,6 +43,7 @@ export const DEFAULTS = {
   favorites: [], // tags, folders and views, by scope
   views: [], // [{ id, name, q }]
   looks: {}, // tag → { icon, color }
+  folderLooks: {}, // folder path → { icon, color }
   closedParts: [],
   collapsed: [],
   closedFolders: [],
