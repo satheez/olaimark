@@ -43,7 +43,7 @@ export const DEFAULTS = {
   favorites: [], // tags, folders and views, by scope
   views: [], // [{ id, name, q }]
   looks: {}, // tag → { icon, color }
-  folderLooks: {}, // folder path → { icon, color }
+  folderLooks: {}, // 3.3.0 kept folder looks here; they now live in the notes folder (layout.js)
   closedParts: [],
   collapsed: [],
   closedFolders: [],

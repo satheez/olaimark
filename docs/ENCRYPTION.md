@@ -53,6 +53,8 @@ With the lock off, anyone who can use your Mac while you're signed in can open O
 
 Encrypting a note deletes the readable file. Copies made earlier are out of Olaimark's reach: your sync service's own trash and version history, Time Machine, other backups.
 
+Folder names, their order, icons and colours aren't encrypted: folders are ordinary folders on your disk, and their order and looks are in `.olaimark.json` beside them.
+
 **Export** makes readable copies on purpose: Olaimark asks first when encrypted notes are included, and the exported files aren't encrypted. Keep them somewhere safe, or delete them when you're done.
 
 Files that other apps put in the folder stay as they are until you encrypt them. Olaimark marks them and offers to.

@@ -158,7 +158,7 @@ const isFolder = (s) => !s.startsWith(':');
 const tagOf = (s) => (s.startsWith(':tag:') ? s.slice(5) : null);
 const viewOf = (s) => (s.startsWith(':view:') ? get('views').find((v) => v.id === s.slice(6)) : null);
 const lookOf = (tag) => get('looks')[tagKey(tag)] || {};
-const folderLook = (f) => get('folderLooks')[f] || {};
+const folderLook = (f) => lib.layout.look(f);
 const hasTag = (n, tag) => n.tags.some((t) => tagKey(t) === tagKey(tag));
 const scopeName = (s) => BUILT[s]?.[0] || tagOf(s) || viewOf(s)?.name || nameOf(s);
 const scopeIcon = (s) => BUILT[s]?.[1] || (tagOf(s) ? lookOf(tagOf(s)).icon || 'hash' : s.startsWith(':view:') ? 'view' : folderLook(s).icon || 'folder');
@@ -195,10 +195,12 @@ function drawSide() {
   const closed = get('closedFolders');
   const hit = (t) => !tagFilter || t.toLowerCase().includes(tagFilter);
   const folders = [...lib.folders].sort((a, b) => a.localeCompare(b, ['en', 'ta'], { numeric: true }));
-  const tree = (parent, depth) => folders.filter((f) => dirOf(f) === parent).flatMap((f) => {
+  const tree = (parent, depth) => lib.layout.sort(folders.filter((f) => dirOf(f) === parent), parent).flatMap((f) => {
     const kids = folders.some((x) => dirOf(x) === f);
     const open = kids && !closed.includes(f);
-    return [row(f, { depth, kids, open }), ...(open ? tree(f, depth + 1) : [])];
+    const el = row(f, { depth, kids, open });
+    el.dataset.tree = ''; // in the folder tree, where folders can be put in order
+    return [el, ...(open ? tree(f, depth + 1) : [])];
   });
   const part = (id, title, rows, add, hint) => {
     const shut = get('closedParts').includes(id) && !tagFilter;
@@ -257,12 +259,7 @@ async function followScope() {
 function rescope(from, to) {
   const swap = (x) => (x === from ? to : isFolder(from) && x.startsWith(`${from}/`) ? (to && to + x.slice(from.length)) : x);
   set('favorites', [...new Set(get('favorites').map(swap).filter(Boolean))]);
-  if (isFolder(from)) {
-    set('closedFolders', [...new Set(get('closedFolders').map(swap).filter(Boolean))]);
-    const looks = {};
-    for (const [f, v] of Object.entries(get('folderLooks'))) if (swap(f)) looks[swap(f)] = v;
-    set('folderLooks', looks);
-  }
+  if (isFolder(from)) set('closedFolders', [...new Set(get('closedFolders').map(swap).filter(Boolean))]);
   const now = swap(get('scope'));
   if (now !== get('scope')) setScope(now || ':all');
 }
@@ -310,9 +307,10 @@ const tagMenu = (tag, favorite) => [
 const everyNote = async () => ![...lib.notes.values()].some((n) => n.shut) || lock.need();
 
 const dress = (tag) => pickLook({ now: lookOf(tag), scope: `:tag:${tag}`, icons: LOOKS, save: (patch) => { set('looks', { ...get('looks'), [tagKey(tag)]: { ...lookOf(tag), ...patch } }); drawTags(); drawList(); } });
-const dressFolder = (f) => pickLook({ now: folderLook(f), scope: f, icons: ['folder', ...LOOKS.filter((k) => k !== 'hash')], fallback: 'folder', save: (patch) => { set('folderLooks', { ...get('folderLooks'), [f]: { ...folderLook(f), ...patch } }); drawList(); } });
+const dressFolder = (f) => pickLook({ now: folderLook(f), scope: f, icons: ['folder', ...LOOKS.filter((k) => k !== 'hash')], fallback: 'folder', save: (patch) => { lib.layout.dress(f, patch).catch((e) => toast(`The folder’s look wasn’t saved. ${e.message}`)); drawSide(); drawList(); } });
 
-/** The icon and colour of a tag or a folder, in the sidebar. Kept in this computer's settings. */
+/** The icon and colour of a tag or a folder, in the sidebar. A tag's is kept in this computer's
+ *  settings; a folder's in the notes folder (layout.js), so it syncs. */
 function pickLook({ now, scope, icons, save, fallback = 'hash' }) {
   const at = sideBody.querySelector(`[data-scope="${CSS.escape(scope)}"]`) || sideBody;
   const one = (on, props, ...kids) => h('button', { role: 'radio', 'aria-checked': String(on), ...props, onmousedown: (e) => e.preventDefault(), onclick: (e) => { props.pick(); for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-checked', String(x === e.currentTarget)); } }, ...kids);
@@ -363,6 +361,7 @@ const folderMenu = (f) => [
   { label: 'New folder inside…', icon: 'folderPlus', run: () => newFolder(f) },
   { label: 'Move to…', icon: 'folderInput', run: () => folderMoveMenu(f) },
   { label: 'Icon and colour…', icon: 'swatch', run: () => dressFolder(f) },
+  lib.layout.order[dirOf(f)] && { label: 'Sort these folders A to Z', icon: 'sort', run: () => { lib.layout.reset(dirOf(f)).catch((e) => toast(e.message)); drawSide(); } },
   { label: 'Export folder…', icon: 'download', run: () => exportNotes(notesIn(f), `${nameOf(f)}.zip`, dirOf(f)) },
   '-',
   {
@@ -485,17 +484,26 @@ const targetAt = (x, y) => {
   const el = document.elementFromPoint(x, y)?.closest?.('.row, [data-drop]');
   return el && sideBody.contains(el) ? el : null;
 };
-/** Where the thing being dragged would go if dropped on el, or null if it can't go there. */
-function landing(d, el) {
+/** Where the thing being dragged would go if dropped on el at height y, or null if it can't go there.
+ *  A note: a scope. A folder: { to } to go inside a folder (or '' for the top), or
+ *  { next, after } to sit just before or after another folder. */
+function landing(d, el, y) {
   if (!el) return null;
   const s = el.dataset.drop === 'top' ? '' : el.dataset.scope;
   if (s === undefined) return null;
   if (d.note) return s === '' ? ':all' : s.startsWith(':view:') || s === ':untagged' ? null : s;
+  const f = d.folder;
+  if (isFolder(s) && s !== f && !s.startsWith(`${f}/`) && 'tree' in el.dataset) {
+    const box = el.getBoundingClientRect();
+    const open = !!el.querySelector('.tw.open');
+    if (y < box.top + box.height * 0.3) return { next: s, after: false };
+    if (y > box.bottom - box.height * 0.3 && !open) return { next: s, after: true };
+  }
   const to = s === '' || s === ':all' ? '' : isFolder(s) ? s : null;
-  if (to === null || to === d.folder || to.startsWith(`${d.folder}/`) || dirOf(d.folder) === to) return null;
-  return to;
+  if (to === null || to === f || to.startsWith(`${f}/`) || dirOf(f) === to) return null;
+  return { to };
 }
-const clearDrop = () => sideBody.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+const clearDrop = () => sideBody.querySelectorAll('.drop, .drop-before, .drop-after').forEach((x) => x.classList.remove('drop', 'drop-before', 'drop-after'));
 function endDrag(drop) {
   const d = drag;
   drag = null;
@@ -508,7 +516,9 @@ function endDrag(drop) {
   addEventListener('click', eat, { capture: true, once: true });
   setTimeout(() => removeEventListener('click', eat, { capture: true }), 0);
   if (!drop || d.to === null || d.to === undefined) return;
-  if (d.note) dropOn(d.note, d.to); else moveFolder(d.folder, d.to);
+  if (d.note) dropOn(d.note, d.to);
+  else if (d.to.next) placeFolder(d.folder, d.to.next, d.to.after);
+  else moveFolder(d.folder, d.to.to);
 }
 listBox.addEventListener('pointerdown', (e) => {
   const n = e.button === 0 && lib.notes.get(e.target.closest?.('.nt[data-path]')?.dataset.path);
@@ -539,12 +549,26 @@ addEventListener('pointermove', (e) => {
   }
   clearDrop();
   const el = targetAt(e.clientX, e.clientY);
-  drag.to = landing(drag, el);
-  if (drag.to !== null) el.classList.add('drop');
+  drag.to = landing(drag, el, e.clientY);
+  if (drag.to !== null) el.classList.add(drag.to.next ? (drag.to.after ? 'drop-after' : 'drop-before') : 'drop');
 });
 addEventListener('pointerup', () => endDrag(true));
 addEventListener('pointercancel', () => endDrag(false));
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag?.on) { e.preventDefault(); e.stopPropagation(); endDrag(false); } }, true);
+
+/** Puts folder f just before or after folder `next`, moving it into next's parent first if needed. */
+async function placeFolder(f, next, after) {
+  const parent = dirOf(next);
+  let at = f;
+  if (dirOf(f) !== parent) {
+    at = await attempt(lib.moveFolder(f, parent));
+    if (!at) return;
+    rescope(f, at);
+  }
+  const done = lib.layout.place(at, next, after, [...lib.folders].filter((x) => dirOf(x) === parent));
+  drawSide();
+  try { await done; } catch (e) { toast(`The folder order wasn’t saved. ${e.message}`); }
+}
 
 function folderMoveMenu(f) {
   const at = sideBody.querySelector(`[data-scope="${CSS.escape(f)}"]`) || sideBody;
@@ -1231,10 +1255,12 @@ lib.addEventListener('reload', () => {
 lib.addEventListener('removed', (e) => { show(null); if (e.detail) toast(`“${e.detail}” was removed from the folder`); });
 lib.addEventListener('conflict', (e) => toast('This note was also changed somewhere else. Both versions are kept.', { label: 'See the other', run: () => openNote(e.detail.path) }, 15000));
 let told = 0;
+lib.addEventListener('layout', () => { drawSide(); drawList(); });
+
 lib.addEventListener('problem', (e) => {
   if (Date.now() - told < 30000) return;
   told = Date.now();
-  toast(e.detail.what === 'save' ? `Can’t save to “${lib.root.name}”. ${e.detail.message}` : `Can’t read “${lib.root.name}”. ${e.detail.message}`, null, 9000);
+  toast(e.detail.what === 'save' ? `Can’t save to “${lib.root.name}”. ${e.detail.message}` : e.detail.what === 'layout' ? `Can’t save the folder order in “${lib.root.name}”. ${e.detail.message}` : `Can’t read “${lib.root.name}”. ${e.detail.message}`, null, 9000);
 });
 
 // ---- Find in note ---------------------------------------------------------------------------------
@@ -1400,6 +1426,7 @@ async function useRoot(path, { copy = false } = {}) {
   appeared = true;
   if (copy) copied = await lib.copyInto(path);
   else await lib.openRoot(path);
+  adoptLooks();
   set('root', lib.root.path);
   set('recents', [lib.root.path, ...get('recents').filter((p) => p !== lib.root.path)].slice(0, 6));
   set('scope', ':all');
@@ -1469,6 +1496,14 @@ async function loose() {
   seen = n;
 }
 
+/** Folder icons and colours from 3.3.0 were kept on this computer. They now go with the notes. */
+function adoptLooks() {
+  const old = get('folderLooks');
+  if (!Object.keys(old).length) return;
+  for (const [f, look] of Object.entries(old)) if (lib.folders.has(f) && !lib.layout.looks[f]) lib.layout.dress(f, look).catch(() => {});
+  set('folderLooks', {});
+}
+
 let appeared = false;
 async function start() {
   const root = get('root');
@@ -1479,6 +1514,7 @@ async function start() {
     hello({ path: root, message: e.message });
     return;
   }
+  adoptLooks();
   $('hello').hidden = true;
   drawSide();
   const last = get('last');

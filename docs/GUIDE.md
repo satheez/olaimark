@@ -68,6 +68,8 @@ How numbers look is up to you, in **Settings > Writing**: 1, a, i by level, or 1
 
 **Folders.** Click **+** next to Folders in the sidebar. With a folder selected, the new folder goes inside it. To make one at the top level, first click an empty part of the sidebar, which unselects the folder. Right-click a folder and choose **Icon and colour…** to make it easier to spot. Folders are real folders on your disk.
 
+**Folder order.** Folders are sorted A to Z until you arrange them. Drag a folder near the top or bottom edge of another folder; a line shows where it will go. Drop it on the middle of a folder to put it inside instead. To go back to A to Z, choose **Sort these folders A to Z** in a folder's menu. The order, icons and colours are kept in a hidden file, `.olaimark.json`, in your notes folder, so they sync to your other computers with the notes.
+
 **Moving notes and folders.** Drag a note onto a folder, or use **Move to…** in its menu. Drag a folder onto another folder to put it inside, or onto the **Folders** heading to move it back to the top. Notes can also be dragged onto a tag, **Starred**, **Archived** or **Trash**.
 
 **Read only.** Choose **Make read only** in a note's menu, so it can't be changed by accident. You can still read, select and copy it. Click **Make writable** above the note to edit it again. No key is needed; for privacy, use encryption instead.

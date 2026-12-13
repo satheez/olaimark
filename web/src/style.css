@@ -418,3 +418,5 @@ body.dragging, body.dragging * { cursor: grabbing !important; -webkit-user-selec
 .read-only .tags .rm, .read-only .tags .add { display: none; }
 .meta .ro { color: var(--accent); }
 .nt .ro { align-self: center; margin-right: -2px; color: var(--ink-3); }
+#side .row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+#side .row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
