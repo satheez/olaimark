@@ -51,6 +51,8 @@ export class MemoryHost {
     return { path, shown: this.opts.shown || path, name: path.split('/').pop(), service: this.opts.service || '' };
   }
   do_pickFolder() { return { path: this.opts.pick || null }; }
+  // Export. The fake save dialog keeps what it was given, so the tests can look inside.
+  do_saveFile({ name, data }) { this.exported = { name, data }; return { path: this.opts.noSave ? null : `/Exports/${name}` }; }
   do_folderInfo() { return { notes: 0 }; }
   do_scan() {
     const files = [...this.fs.files].filter(([p]) => /\.(md|markdown|txt|olai)$/i.test(p) && !/(^|\/)\./.test(p))

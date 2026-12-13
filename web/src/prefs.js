@@ -156,7 +156,7 @@ export function openPrefs(app, page) {
     ],
     keys: () => {
       const all = {
-        Notes: [['New note', 'mod n'], ['Go to anything', 'mod p'], ['Lock Olaimark', 'mod l'], ['New folder', 'shift mod n'], ['Search all notes', 'shift mod f'], ['Find in note', 'mod f'], ['Add a tag', 'shift mod t'], ['Star', 'shift mod d'], ['Archive', 'shift mod a'], ['Save now', 'mod s'], ['Hide sidebars', 'mod \\']],
+        Notes: [['New note', 'mod n'], ['Go to anything', 'mod p'], ['Lock Olaimark', 'mod l'], ['New folder', 'shift mod n'], ['Search all notes', 'shift mod f'], ['Find in note', 'mod f'], ['Add a tag', 'shift mod t'], ['Star', 'shift mod d'], ['Archive', 'shift mod a'], ['Read only or writable', 'shift mod r'], ['Export note', 'shift mod e'], ['Save now', 'mod s'], ['Hide sidebars', 'mod \\']],
         Text: [['Bold', 'mod b'], ['Italic', 'mod i'], ['Underline', 'mod u'], ['Strikethrough', 'shift mod x'], ['Highlight', 'shift mod h'], ['Code', 'mod e'], ['Link', 'mod k'], ['Link to a note', '[['], ['Paste without formatting', 'shift mod v'], ['Text', 'alt mod 0'], ['Headings 1 to 3', 'alt mod 1'], ['Bigger text', 'mod +'], ['Smaller text', 'mod -']],
         Lists: [['Numbered list', 'shift mod 7'], ['Bulleted list', 'shift mod 8'], ['Checklist', 'shift mod 9'], ['Tick or untick', 'mod enter'], ['Indent', 'tab'], ['Outdent', 'shift tab'], ['Move line up', 'alt up'], ['Move line down', 'alt down'], ['New line, same item', 'shift enter']],
       };

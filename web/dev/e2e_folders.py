@@ -1,0 +1,88 @@
+"""New folders, dragging, the note shown for a folder, read only and export, through the real interface.
+python3 dev/e2e_folders.py [OUTDIR]"""
+import sys, pathlib, base64, io, zipfile
+sys.path.insert(0, str(pathlib.Path(__file__).parent)); OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp')
+from shots import page
+from playwright.sync_api import sync_playwright
+fails = []
+def eq(name, got, want=True):
+    ok = got == want
+    if not ok: fails.append(name)
+    print('ok  ' if ok else 'FAIL', name, '' if ok else f'\n   got  {got!r}\n   want {want!r}')
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch(); p = page(b, {'theme': 'light', 'saveDelay': 80}, size=(1280, 1000)); k = p.keyboard
+    files = lambda: p.evaluate("async()=>{await olaimark.app.lib.save();return Object.keys(olaimark.app.host.files()).sort()}")
+    file = lambda path: p.evaluate("async p=>{await olaimark.app.lib.save();return olaimark.app.host.files()[p]}", path)
+    folders = lambda: p.evaluate("()=>[...olaimark.app.lib.folders].sort()")
+    title = lambda: p.input_value('#title')
+    go = lambda s: (p.click(f'.row[data-scope="{s}"]'), p.wait_for_timeout(150))
+    def drag(src, dst):
+        p.locator(src).first.scroll_into_view_if_needed()
+        a, z = p.locator(src).first.bounding_box(), p.locator(dst).first.bounding_box()
+        p.mouse.move(a['x'] + 30, a['y'] + a['height'] / 2); p.mouse.down()
+        for i in range(1, 9): p.mouse.move(a['x'] + 30 + (z['x'] + 40 - a['x'] - 30) * i / 8, a['y'] + a['height'] / 2 + (z['y'] + z['height'] / 2 - a['y'] - a['height'] / 2) * i / 8); p.wait_for_timeout(15)
+        p.mouse.up(); p.wait_for_timeout(250)
+
+    # 1. A new folder goes at the top, even with another folder open
+    go('Work'); p.click('[data-drop="top"] [aria-label="New folder"]'); p.wait_for_timeout(80)
+    eq('the dialog starts at the top level', p.eval_on_selector('dialog select', 'e=>e.value'), '')
+    p.screenshot(path=OUT / 'new-folder.png')
+    k.type('Recipes'); k.press('Enter'); p.wait_for_timeout(150)
+    eq('made at the top', 'Recipes' in folders() and 'Work/Recipes' not in folders())
+    p.evaluate("()=>olaimark.command('newFolder')"); p.wait_for_timeout(80); p.select_option('dialog select', 'Family'); k.type('Kids'); k.press('Enter'); p.wait_for_timeout(150)
+    eq('or inside the one picked', 'Family/Kids' in folders())
+
+    # 2. Dragging
+    drag('.row[data-scope="Work/Clients"]', '[data-drop="top"]')
+    eq('a folder dragged to the Folders heading goes to the top', ['Clients' in folders(), 'Clients/Questions for the accountant.txt' in files(), 'Work/Clients' in folders()], [True, True, False])
+    drag('.row[data-scope="Family"]', '.row[data-scope="Work"]')
+    eq('a folder dragged onto another goes inside it, with its notes', ['Work/Family/Kids' in folders(), 'Work/Family/பாட்டியின் ரசம்.md' in files()], [True, True])
+    p.click('.row[data-scope="Work"] .tw') if p.locator('.row[data-scope="Work/Family"]').count() == 0 else None
+    drag('.row[data-scope="Work"]', '.row[data-scope="Work/Family"]')
+    eq('but not inside itself', 'Work/Family' in folders())
+    go(':all'); drag('.nt[data-path="Books to read.md"]', '.row[data-scope="Recipes"]')
+    eq('a note dragged onto a folder moves there', 'Recipes/Books to read.md' in files())
+    drag('.nt[data-path="Trip to Jaffna.md"]', '.row[data-scope=":starred"]')
+    eq('and onto Starred is starred', 'starred: true' in file('Trip to Jaffna.md'))
+    eq('the drag leaves nothing behind', [p.locator('.ghost').count(), p.evaluate("()=>document.body.classList.contains('dragging')")], [0, False])
+
+    # 3. Another folder shows its own notes
+    p.click('.nt[data-path="House move.md"]'); p.wait_for_timeout(120); eq('a note is open', title(), 'House move')
+    go('Recipes'); eq('a folder opens its top note', title(), 'Books to read')
+    go(':all'); eq('a list that has the open note keeps it', title(), 'Books to read')
+    go('Family/Kids') if p.locator('.row[data-scope="Family/Kids"]').count() else None
+    p.evaluate("()=>olaimark.command('newFolder')"); p.wait_for_timeout(80); k.type('Empty'); k.press('Enter'); p.wait_for_timeout(200)
+    eq('an empty folder shows no note', [p.evaluate("()=>document.getElementById('main').classList.contains('none')"), p.evaluate("()=>olaimark.app.lib.cur")], [True, None])
+    p.screenshot(path=OUT / 'empty-folder.png')
+
+    # 4. Read only
+    go(':all'); p.click('.nt[data-path="Trip to Jaffna.md"]'); p.wait_for_timeout(120)
+    before = file('Trip to Jaffna.md')
+    p.evaluate("()=>olaimark.command('readonly')"); p.wait_for_timeout(250)
+    eq('read only is kept in the note', 'readonly: true' in file('Trip to Jaffna.md'))
+    eq('and said above it', p.is_visible('.banner >> text=This note is read only.'))
+    p.click('#doc'); k.press('Control+End'); k.type('typed'); k.press('Backspace'); p.wait_for_timeout(250)
+    p.click('#title'); k.press('End'); k.type(' x'); p.wait_for_timeout(250)
+    eq('nothing can be typed into it', [('typed' in file('Trip to Jaffna.md')), title()], [False, 'Trip to Jaffna'])
+    eq('text can still be selected', p.evaluate("()=>{const r=document.createRange();r.selectNodeContents(document.querySelector('#doc .b'));getSelection().removeAllRanges();getSelection().addRange(r);return getSelection().toString().length>0}"))
+    eq('the list shows it', p.locator('.nt[data-path="Trip to Jaffna.md"] .ro').count(), 1)
+    p.screenshot(path=OUT / 'read-only.png')
+    p.click('.banner >> text=Make writable'); p.wait_for_timeout(250)
+    p.click('#doc'); k.press('Control+End'); k.type(' Done.'); p.wait_for_timeout(300)
+    eq('made writable, it can be edited again', ['readonly' in file('Trip to Jaffna.md'), 'Done.' in file('Trip to Jaffna.md')], [False, True])
+
+    # 5. Export
+    exported = lambda: p.evaluate("()=>olaimark.app.host.exported")
+    unzip = lambda d: (lambda z: {i.filename: z.read(i).decode() for i in z.infolist()})(zipfile.ZipFile(io.BytesIO(base64.b64decode(d))))
+    p.evaluate("()=>olaimark.command('exportNote')"); p.wait_for_timeout(250); e = exported()
+    eq('one note exports as Markdown', [e['name'], base64.b64decode(e['data']).decode()], ['Trip to Jaffna.md', file('Trip to Jaffna.md')])
+    p.click('.row[data-scope="Work"]', button='right'); p.click('.menu >> text=Export folder…'); p.wait_for_timeout(300); e = exported(); z = unzip(e['data'])
+    eq('a folder exports as a zip that keeps its folders', [e['name'], sorted(z)[:2], z.get('Work/Monday call.md') == file('Work/Monday call.md')], ['Work.zip', ['Work/Family/பாட்டியின் ரசம்.md', 'Work/Family/மளிகைப் பட்டியல்.md'], True])
+    p.click('.row[data-scope=":all"]', button='right'); p.click('.menu >> text=Export all notes…'); p.wait_for_timeout(300); z = unzip(exported()['data'])
+    eq('everything exports, except the Trash', [len(z), 'Garden.md' in z], [len([f for f in files() if not f.startswith('.')]), True])
+    p.screenshot(path=OUT / 'exported.png')
+    b.close()
+
+print('\nFAILED: ' + ', '.join(fails) if fails else '\nAll good')
+sys.exit(1 if fails else 0)

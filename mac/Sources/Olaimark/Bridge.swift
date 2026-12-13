@@ -1,5 +1,6 @@
 import AppKit
 import OlaimarkCore
+import UniformTypeIdentifiers
 import WebKit
 
 /// Answers the interface. Each message is a name and some JSON, and gets JSON back.
@@ -125,6 +126,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let expected = args.number("mtime") else { throw NotesError("Something is missing: mtime.") }
             return try await onDisk { f in ["changed": !(try f.remove(path, expected: expected))] }
         case "pickBackup": return try await pickBackup()
+        case "saveFile": return try await saveFile(name: try args.text("name"), data: try args.text("data"))
         case "move":
             let from = try args.text("from")
             let to = try args.text("to")
@@ -301,6 +303,22 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// The text of a Standard Notes backup: the file itself, or the .zip it comes in.
+    /// Export: the interface makes the file (a note, or a zip of many), and this asks where it goes.
+    private func saveFile(name: String, data: String) async throws -> Any {
+        guard let bytes = Data(base64Encoded: data) else { throw NotesError("The export couldn’t be prepared.") }
+        let panel = NSSavePanel()
+        panel.title = "Export"
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = name
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        if let type = UTType(filenameExtension: (name as NSString).pathExtension) { panel.allowedContentTypes = [type] }
+        panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let url = panel.url else { return ["path": NSNull()] }
+        try await aside { try bytes.write(to: url, options: .atomic) }
+        return ["path": url.path]
+    }
+
     private func pickBackup() async throws -> Any {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
