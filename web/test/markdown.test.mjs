@@ -182,7 +182,7 @@ test('tags, in every form other apps write them', () => {
   const f = setMeta('', { tags: odd, starred: true });
   assert.deepEqual(metaOf(f).tags, odd);
   assert.equal(parse(`${f}body\n`).front, f);
-  assert.deepEqual(metaOf(setMeta('---\ntags:\n  - a\n  - b\nk: v\n---\n', { tags: ['c'] })), { pinned: false, starred: false, archived: false, trashed: false, tags: ['c'] });
+  assert.deepEqual(metaOf(setMeta('---\ntags:\n  - a\n  - b\nk: v\n---\n', { tags: ['c'] })), { pinned: false, starred: false, archived: false, trashed: false, readonly: false, tags: ['c'] });
 });
 
 test('links to other notes', () => {
@@ -224,4 +224,14 @@ test('pasted plain text understands lists', () => {
 test('html nests lists', () => {
   const html = toHtml(parse('- a\n  1. b\n- c\n\nd <script>').blocks);
   assert.equal(html, '<ul><li>a<ol><li>b</li></ol></li><li>c</li></ul><p>d &lt;script&gt;</p>');
+});
+
+test('read only is a flag in the front matter, kept beside the others', () => {
+  const front = setMeta('---\ntags: [work]\nauthor: me\n---\n', { readonly: true });
+  assert.equal(metaOf(front).readonly, true);
+  assert.deepEqual(metaOf(front).tags, ['work']);
+  assert.match(front, /author: me/);
+  assert.equal(metaOf(setMeta(front, { readonly: false })).readonly, false);
+  assert.equal(setMeta('', { readonly: true }), '---\nreadonly: true\n---\n\n');
+  assert.equal(metaOf('---\nreadonly: yes\n---\n').readonly, true);
 });

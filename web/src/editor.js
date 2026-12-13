@@ -58,6 +58,15 @@ export class Editor extends EventTarget {
   }
 
   emit(name, detail) { this.dispatchEvent(new CustomEvent(name, { detail })); }
+
+  /** For reading only: text can be selected and copied, but nothing changes it. */
+  setReadOnly(on) {
+    this.readOnly = !!on;
+    this.root.contentEditable = on ? 'false' : 'true';
+    this.root.setAttribute('aria-readonly', String(!!on));
+    if (on) this.root.tabIndex = 0; else this.root.removeAttribute('tabindex');
+    this.pending = this.pendingAt = null;
+  }
   hasFocus() { return document.activeElement === this.root; }
 
   load(doc, { keep = false } = {}) {
@@ -339,7 +348,7 @@ export class Editor extends EventTarget {
   }
 
   apply(res, kind) {
-    if (!res) return false;
+    if (!res || this.readOnly) return false;
     if (res.blocks !== this.blocks) this.remember(kind);
     this.busy = true;
     this.draw(this.plain ? res.blocks : M.normalize(res.blocks));
@@ -363,8 +372,8 @@ export class Editor extends EventTarget {
     this.emit('select');
   }
 
-  undo() { this.time(this.undoStack, this.redoStack); }
-  redo() { this.time(this.redoStack, this.undoStack); }
+  undo() { if (!this.readOnly) this.time(this.undoStack, this.redoStack); }
+  redo() { if (!this.readOnly) this.time(this.redoStack, this.undoStack); }
 
   /** Remove the selected text, if any, and say where the caret is. */
   cleared(s = this.sel() || this.last || caret(0, 0)) {
@@ -429,6 +438,7 @@ export class Editor extends EventTarget {
   // ---- Events ------------------------------------------------------------------
 
   onBeforeInput(e) {
+    if (this.readOnly) { e.preventDefault(); return; }
     const t = e.inputType;
     if (this.composing || e.isComposing || t === 'insertCompositionText' || t === 'deleteCompositionText') return;
     const stop = () => e.preventDefault();
@@ -641,11 +651,12 @@ export class Editor extends EventTarget {
     this.copied = { text, blocks: partial && !isLiteral(blocks[0]) ? [{ t: 'p', runs: blocks[0].runs }] : blocks };
     e.clipboardData.setData('text/plain', text);
     if (!this.plain) e.clipboardData.setData('text/html', toHtml(this.copied.blocks));
-    if (cut) this.apply(M.deleteRange(this.blocks, from, to));
+    if (cut && !this.readOnly) this.apply(M.deleteRange(this.blocks, from, to));
   }
 
   onPaste(e) {
     e.preventDefault();
+    if (this.readOnly) return;
     const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
     const html = e.clipboardData.getData('text/html');
     const bare = this.pasteBare;

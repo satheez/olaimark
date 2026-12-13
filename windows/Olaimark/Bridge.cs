@@ -141,6 +141,7 @@ sealed class Bridge(MainForm form)
                 return await OnDisk(f => new { changed = !f.Remove(path, expected) });
             }
             case "pickBackup": return await PickBackup();
+            case "saveFile": return await SaveFile(args.Text("name"), args.Text("data"));
             case "move":
             {
                 var from = args.Text("from");
@@ -239,6 +240,34 @@ sealed class Bridge(MainForm form)
     }
 
     // ---- The folder
+
+    /// Export: the interface makes the file (a note, or a zip of many), and this asks where it goes.
+    async Task<object> SaveFile(string name, string data)
+    {
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(data); }
+        catch (FormatException) { throw new NotesError("The export couldn’t be prepared."); }
+        var ext = Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Export",
+            FileName = name,
+            DefaultExt = ext,
+            AddExtension = true,
+            OverwritePrompt = true,
+            Filter = ext switch
+            {
+                "zip" => "Zip archive (*.zip)|*.zip",
+                "txt" => "Text file (*.txt)|*.txt",
+                _ => "Markdown (*.md)|*.md",
+            },
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dialog.ShowDialog(form) != DialogResult.OK) return new { path = (string?)null };
+        var path = dialog.FileName;
+        await Task.Run(() => File.WriteAllBytes(path, bytes));
+        return new { path = (string?)path };
+    }
 
     object PickFolder(string current)
     {

@@ -9,7 +9,8 @@ import { Spell } from './spell.js';
 import { host, native, platform } from './host.js';
 import { OS } from './words.js';
 import { countWords, textOf, caret } from './model.js';
-import { nameOf, dirOf } from './names.js';
+import { nameOf, dirOf, cleanTitle, join } from './names.js';
+import { makeZip, toBase64 } from './zip.js';
 import { NOTE, safeHref, write } from './markdown.js';
 import { Locking } from './locking.js';
 import { Suggest, ask, clearToasts, closeMenu, h, iconButton, isMac, keys, menu, popover, svg, toast } from './ui.js';
@@ -200,7 +201,7 @@ function drawSide() {
   });
   const part = (id, title, rows, add, hint) => {
     const shut = get('closedParts').includes(id) && !tagFilter;
-    return [h('div', { class: 'side-h' }, h('button', { class: `pt ${shut ? 'shut' : ''}`, 'aria-expanded': String(!shut), onclick: () => set('closedParts', shut ? get('closedParts').filter((x) => x !== id) : [...get('closedParts'), id]) }, title, svg('right', 11)), add || ''),
+    return [h('div', { class: 'side-h', 'data-drop': id === 'folders' ? 'top' : undefined, title: id === 'folders' ? 'Drop a folder or note here to move it to the top level' : undefined }, h('button', { class: `pt ${shut ? 'shut' : ''}`, 'aria-expanded': String(!shut), onclick: () => set('closedParts', shut ? get('closedParts').filter((x) => x !== id) : [...get('closedParts'), id]) }, title, svg('right', 11)), add || ''),
       ...(shut ? [] : rows.length ? rows : hint ? [h('div', { class: 'hint' }, hint)] : [])];
   };
   const tags = lib.tags().filter((t) => hit(t.name));
@@ -214,7 +215,7 @@ function drawSide() {
     ...(tagFilter ? [] : [...Object.keys(BUILT).map((id) => row(id)), ...get('views').map((v) => row(`:view:${v.id}`))]),
     ...(favorites.length ? part('favorites', 'Favourites', favorites.map((f) => row(f))) : []),
     ...part('tags', 'Tags', tags.map((t) => row(`:tag:${t.name}`)), null, tagFilter ? 'No tags match.' : 'Add tags under a note’s title. A note can have several.'),
-    ...part('folders', 'Folders', found, iconButton('plus', 'New folder', () => newFolder(isFolder(scope) ? scope : ''), { size: 16 }), tagFilter ? 'No folders match.' : 'Each one is a real folder on your disk.'),
+    ...part('folders', 'Folders', found, iconButton('plus', 'New folder', () => newFolder(''), { size: 16 }), tagFilter ? 'No folders match.' : 'Each one is a real folder on your disk.'),
   ].filter(Boolean));
   sideBody.scrollTop = top;
   if (typing) filterBox.focus();
@@ -235,12 +236,27 @@ function setScope(id) {
   shown = 300;
   drawList();
   listBox.scrollTop = 0;
+  followScope();
+}
+
+/** Keep the open note if it's in the list now shown. If not, open the top one, or show nothing. */
+async function followScope() {
+  const c = lib.cur;
+  if (c && !c.note) return; // a new note being written stays
+  if (c?.note && visible.includes(c.note)) return;
+  // A locked note would ask for the key, so go to the first one that opens without it.
+  const top = visible.find((n) => !n.shut && !n.problem);
+  if (top) { await openNote(top.path); return; }
+  if (!c) return;
+  try { await lib.close(); } catch (e) { toast(`“${c.title || 'This note'}” isn’t saved yet, so it stays open. ${e.message}`); return; }
+  show(null);
 }
 
 /** Swap one place for another wherever it is remembered, or drop it. */
 function rescope(from, to) {
   const swap = (x) => (x === from ? to : isFolder(from) && x.startsWith(`${from}/`) ? (to && to + x.slice(from.length)) : x);
   set('favorites', [...new Set(get('favorites').map(swap).filter(Boolean))]);
+  if (isFolder(from)) set('closedFolders', [...new Set(get('closedFolders').map(swap).filter(Boolean))]);
   const now = swap(get('scope'));
   if (now !== get('scope')) setScope(now || ':all');
 }
@@ -249,7 +265,7 @@ function scopeMenu(id) {
   const fav = get('favorites').includes(id);
   const favorite = { label: fav ? 'Remove from Favourites' : 'Add to Favourites', icon: 'star', run: () => set('favorites', fav ? get('favorites').filter((x) => x !== id) : [...get('favorites'), id]) };
   if (id === ':trash') return [{ label: 'Empty Trash…', icon: 'trash', warn: true, off: ![...lib.notes.values()].some((n) => n.trashed), run: emptyTrash }];
-  if (BUILT[id]) return [{ label: 'New note', icon: 'compose', run: () => newNote(id) }, { label: 'New folder…', icon: 'folderPlus', run: () => newFolder('') }];
+  if (BUILT[id]) return [{ label: 'New note', icon: 'compose', run: () => newNote(id) }, { label: 'New folder…', icon: 'folderPlus', run: () => newFolder('') }, ...(id === ':all' ? ['-', { label: 'Export all notes…', icon: 'download', run: exportAll }] : [])];
   const tag = tagOf(id);
   if (tag) return tagMenu(tag, favorite);
   const view = viewOf(id);
@@ -311,16 +327,29 @@ async function keepView() {
   setScope(`:view:${id}`);
 }
 
-async function newFolder(parent) {
-  const name = await ask({ title: 'New folder', text: parent ? `Inside “${nameOf(parent)}”` : undefined, input: '', placeholder: 'Folder name', actions: [{ label: 'Create', main: true }] });
-  if (!name?.trim()) return;
-  const path = await attempt(lib.newFolder(parent, name));
+const folderChoices = () => [{ value: '', label: 'Top level' }, ...[...lib.folders].sort((a, b) => a.localeCompare(b, ['en', 'ta'], { numeric: true })).map((f) => ({ value: f, label: f.split('/').join(' / ') }))];
+
+/** A new folder goes at the top level unless another place is picked in the dialog. */
+async function newFolder(parent = '') {
+  const r = await ask({ title: 'New folder', input: '', placeholder: 'Folder name', choose: { label: 'In', options: folderChoices(), value: parent }, actions: [{ label: 'Create', main: true }] });
+  if (!r?.value?.trim()) return;
+  const path = await attempt(lib.newFolder(r.choice, r.value));
   if (path) setScope(path);
+}
+
+async function moveFolder(f, to) {
+  if (dirOf(f) === to) return;
+  const at = await attempt(lib.moveFolder(f, to));
+  if (!at) return;
+  rescope(f, at);
+  toast(`Moved “${nameOf(f)}” ${to ? `into “${nameOf(to)}”` : 'to the top level'}`, { label: 'Undo', run: async () => { const back = await attempt(lib.moveFolder(at, dirOf(f))); if (back) rescope(at, back); } });
 }
 
 const folderMenu = (f) => [
   { label: 'New note here', icon: 'compose', run: () => newNote(f) },
   { label: 'New folder inside…', icon: 'folderPlus', run: () => newFolder(f) },
+  { label: 'Move to…', icon: 'folderInput', run: () => folderMoveMenu(f) },
+  { label: 'Export folder…', icon: 'download', run: () => exportNotes(notesIn(f), `${nameOf(f)}.zip`, dirOf(f)) },
   '-',
   {
     label: 'Rename…', icon: 'rename', run: async () => {
@@ -380,8 +409,8 @@ function drawList() {
       const text = q ? snippet(n, q) : n.preview;
       out.push(h('div', {
         class: `nt ${n === cur ? 'on' : ''} ${pin ? 'pinned' : ''} ${pin && !k ? 'p-first' : ''} ${pin && k === arr.length - 1 ? 'p-last' : ''}`,
-        role: 'option', 'aria-selected': String(n === cur), draggable: 'true', 'data-path': n.path,
-      }, pin && h('i'), h('div', { class: 't' }, lock.encrypts && !n.locked && h('span', { class: 'bare', title: 'Not encrypted' }, svg('shieldOff', 12)), n.starred && h('span', { class: 'st', title: 'Starred' }, svg('star', 12)), h('b', {}, ...lit(n.title, q)), h('time', {}, when(get('sort') === 'created' ? n.ctime : n.mtime))),
+        role: 'option', 'aria-selected': String(n === cur), 'data-path': n.path,
+      }, pin && h('i'), h('div', { class: 't' }, lock.encrypts && !n.locked && h('span', { class: 'bare', title: 'Not encrypted' }, svg('shieldOff', 12)), n.starred && h('span', { class: 'st', title: 'Starred' }, svg('star', 12)), n.readonly && h('span', { class: 'ro', title: 'Read only' }, svg('eye', 12)), h('b', {}, ...lit(n.title, q)), h('time', {}, when(get('sort') === 'created' ? n.ctime : n.mtime))),
       get('lines') > 0 && h('p', {}, n.problem ? `Can’t be read: ${n.problem}` : n.shut ? 'Enter your key to read it' : text ? lit(text, q) : n.text === null ? 'Loading…' : 'No text'),
       (n.tags.length > 0 || (n.dir && n.dir !== scope && get('group') !== 'folder')) && h('div', { class: 'in' },
         n.tags.slice(0, 3).map((t) => chip(t)), n.tags.length > 3 && h('span', {}, `+${n.tags.length - 3}`),
@@ -433,26 +462,82 @@ listBox.addEventListener('keydown', (e) => {
   } else if (e.key === 'Enter' && lib.cur) { e.preventDefault(); editor.focus('end'); } else if ((e.key === 'Backspace' && mod) || e.key === 'Delete') { e.preventDefault(); if (k >= 0) trashNote(visible[k]); }
 });
 
-// Drag a note onto a folder to move it.
-let dragged = null;
-listBox.addEventListener('dragstart', (e) => {
-  dragged = lib.notes.get(e.target.closest?.('.nt')?.dataset.path);
-  if (dragged) { e.dataTransfer.setData('text/plain', dragged.title); e.dataTransfer.effectAllowed = 'move'; }
-});
-listBox.addEventListener('dragend', () => { dragged = null; });
-for (const n of ['dragover', 'dragleave', 'drop']) {
-  sideBody.addEventListener(n, (e) => {
-    sideBody.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
-    const row = e.target.closest?.('.row');
-    if (!dragged || !row) return;
-    e.preventDefault();
-    if (row.dataset.scope.startsWith(':view:') || row.dataset.scope === ':untagged') return;
-    if (n === 'dragover') row.classList.add('drop');
-    if (n === 'drop') dropOn(dragged, row.dataset.scope);
-  });
+// ---- Dragging notes and folders ----
+// Notes go onto a folder, a tag, Starred, Archived or Trash. Folders go into another folder, or onto
+// the Folders heading to be at the top. Pointer events rather than HTML drag and drop, which the
+// Mac and Windows web views each handle in their own way.
+let drag = null;
+const targetAt = (x, y) => {
+  const el = document.elementFromPoint(x, y)?.closest?.('.row, [data-drop]');
+  return el && sideBody.contains(el) ? el : null;
+};
+/** Where the thing being dragged would go if dropped on el, or null if it can't go there. */
+function landing(d, el) {
+  if (!el) return null;
+  const s = el.dataset.drop === 'top' ? '' : el.dataset.scope;
+  if (s === undefined) return null;
+  if (d.note) return s === '' ? ':all' : s.startsWith(':view:') || s === ':untagged' ? null : s;
+  const to = s === '' || s === ':all' ? '' : isFolder(s) ? s : null;
+  if (to === null || to === d.folder || to.startsWith(`${d.folder}/`) || dirOf(d.folder) === to) return null;
+  return to;
 }
-addEventListener('dragover', (e) => { if (!dragged) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
-addEventListener('drop', (e) => e.preventDefault());
+const clearDrop = () => sideBody.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+function endDrag(drop) {
+  const d = drag;
+  drag = null;
+  if (!d?.on) return;
+  d.ghost.remove();
+  document.body.classList.remove('dragging');
+  clearDrop();
+  // The click that ends a drag isn't a click on what was dragged.
+  const eat = (e) => { e.stopPropagation(); e.preventDefault(); };
+  addEventListener('click', eat, { capture: true, once: true });
+  setTimeout(() => removeEventListener('click', eat, { capture: true }), 0);
+  if (!drop || d.to === null || d.to === undefined) return;
+  if (d.note) dropOn(d.note, d.to); else moveFolder(d.folder, d.to);
+}
+listBox.addEventListener('pointerdown', (e) => {
+  const n = e.button === 0 && lib.notes.get(e.target.closest?.('.nt[data-path]')?.dataset.path);
+  if (n && !n.trashed) drag = { note: n, label: n.shut ? 'Locked note' : n.title || 'Untitled', x: e.clientX, y: e.clientY };
+});
+sideBody.addEventListener('pointerdown', (e) => {
+  const s = e.button === 0 && !e.target.closest('.tw') && e.target.closest?.('.row')?.dataset.scope;
+  if (s && isFolder(s) && lib.folders.has(s)) drag = { folder: s, label: nameOf(s), x: e.clientX, y: e.clientY };
+});
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (!(e.buttons & 1)) { endDrag(false); return; }
+  if (!drag.on) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    drag.on = true;
+    drag.ghost = h('div', { class: 'ghost', 'aria-hidden': 'true' }, svg(drag.note ? 'note' : 'folder', 14), h('span', {}, drag.label));
+    document.body.append(drag.ghost);
+    document.body.classList.add('dragging');
+    closeMenu();
+  }
+  e.preventDefault();
+  drag.ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 10}px)`;
+  // Near the top or bottom of the sidebar, it scrolls to reach folders out of sight.
+  const box = sideBody.getBoundingClientRect();
+  if (e.clientX >= box.left && e.clientX <= box.right) {
+    if (e.clientY < box.top + 36) sideBody.scrollTop -= 14;
+    else if (e.clientY > box.bottom - 36) sideBody.scrollTop += 14;
+  }
+  clearDrop();
+  const el = targetAt(e.clientX, e.clientY);
+  drag.to = landing(drag, el);
+  if (drag.to !== null) el.classList.add('drop');
+});
+addEventListener('pointerup', () => endDrag(true));
+addEventListener('pointercancel', () => endDrag(false));
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag?.on) { e.preventDefault(); e.stopPropagation(); endDrag(false); } }, true);
+
+function folderMoveMenu(f) {
+  const at = sideBody.querySelector(`[data-scope="${CSS.escape(f)}"]`) || sideBody;
+  menu([{ head: `Move “${nameOf(f)}” to` },
+    { label: 'Top level', icon: 'folder', on: !dirOf(f), run: () => moveFolder(f, '') },
+    ...[...lib.folders].filter((x) => x !== f && !x.startsWith(`${f}/`)).sort((a, b) => a.localeCompare(b)).map((x) => ({ label: x.split('/').join(' / '), icon: 'folder', on: dirOf(f) === x, run: () => moveFolder(f, x) }))], at);
+}
 
 function dropOn(n, s) {
   if (isFolder(s)) return moveNote(n, s);
@@ -493,6 +578,7 @@ const noteMenu = (n, inBar) => (n.shut ? [
   { label: 'Enter your key…', icon: 'key', run: () => openNote(n.path) },
   '-',
   { label: 'Move to…', icon: 'folderInput', run: () => moveMenu(n, inBar) },
+  { label: 'Export…', icon: 'download', run: () => exportNotes([n]) },
   { label: `Show in ${OS.files}`, icon: 'external', run: () => host.call('reveal', { path: n.path }) },
   '-',
   { label: 'Move to Trash', icon: 'trash', warn: true, run: () => trashNote(n) },
@@ -505,9 +591,11 @@ const noteMenu = (n, inBar) => (n.shut ? [
   n.ext !== 'txt' && { label: n.starred ? 'Remove star' : 'Star', icon: 'star', run: () => markNote(n, { starred: !n.starred }) },
   n.ext !== 'txt' && { label: n.archived ? 'Unarchive' : 'Archive', icon: n.archived ? 'restore' : 'archive', run: () => archive(n) },
   '-',
-  { label: 'Rename…', icon: 'rename', run: async () => { if (inBar) { titleBox.focus(); titleBox.select(); return; } const t = await ask({ title: 'Rename note', input: n.title, actions: [{ label: 'Rename', main: true }] }); if (t?.trim()) { const old = n.title; await attempt(lib.rename(n, t)); syncTitle(n); attempt(lib.relink(old, n.title)); } } },
+  !n.readonly && { label: 'Rename…', icon: 'rename', run: async () => { if (inBar) { titleBox.focus(); titleBox.select(); return; } const t = await ask({ title: 'Rename note', input: n.title, actions: [{ label: 'Rename', main: true }] }); if (t?.trim()) { const old = n.title; await attempt(lib.rename(n, t)); syncTitle(n); attempt(lib.relink(old, n.title)); } } },
   { label: 'Move to…', icon: 'folderInput', run: () => moveMenu(n, inBar) },
   { label: 'Duplicate', icon: 'copy', run: async () => { const c = await attempt(lib.duplicate(n)); if (c) openNote(c.path); } },
+  n.ext !== 'txt' && { label: n.readonly ? 'Make writable' : 'Make read only', icon: n.readonly ? 'rename' : 'eye', key: inBar ? 'shift mod r' : undefined, run: () => setReadOnly(n, !n.readonly) },
+  { label: 'Export…', icon: 'download', key: inBar ? 'shift mod e' : undefined, run: () => exportNotes([n]) },
   '-',
   lock.encrypts && !n.locked && { label: 'Encrypt', icon: 'shield', run: () => attempt(lib.setLocked(n, true)) },
   n.ext === 'txt' && { label: 'Turn on formatting', icon: 'wand', run: async () => { const p = await attempt(lib.makeFormatted(n)); if (p) openNote(p, true); } },
@@ -644,6 +732,63 @@ async function newNote(where = get('scope')) {
   titleBox.focus();
 }
 
+// ---- Read only ----
+// A flag in the note's front matter, like a star, so it goes wherever the note goes. No key: it
+// only keeps a note from being changed by accident.
+
+const readOnlyNow = () => !!lib.cur && !lib.cur.doc.plain && metaOf(lib.cur.doc.front).readonly;
+
+function showReadOnly() {
+  const ro = readOnlyNow();
+  editor.setReadOnly(ro);
+  titleBox.readOnly = ro;
+  main.classList.toggle('read-only', ro);
+}
+
+async function setReadOnly(n, on) {
+  if (lib.cur?.note === n && document.activeElement === titleBox) await attempt(lib.commitTitle());
+  if (!(await markNote(n, { readonly: on }))) return;
+  if (lib.cur?.note === n) { showReadOnly(); drawTools(); drawBanner(); }
+  drawList();
+  toast(on ? `“${n.title}” is read only` : `“${n.title}” can be edited again`);
+}
+
+// ---- Export ----
+// Readable copies outside the notes folder: one note as a Markdown file, or many in a zip that
+// keeps their folders. Encrypted notes are exported readable, after asking.
+
+const fileSafe = (t) => (cleanTitle(t || '') || 'Untitled').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/[. ]+$/, '') || 'Untitled';
+const notesIn = (f) => [...lib.notes.values()].filter((n) => !n.trashed && (n.dir === f || n.dir.startsWith(`${f}/`)));
+const exportAll = () => exportNotes([...lib.notes.values()].filter((n) => !n.trashed), `Olaimark notes ${new Date().toISOString().slice(0, 10)}.zip`, '');
+
+async function exportNotes(list, zipName, base = '') {
+  if (!list.length) { toast('There are no notes to export here.'); return; }
+  await lib.save().catch(() => {});
+  if (list.some((n) => n.shut) && !(await lock.need())) return;
+  // Notes opened by the key are read in the background. Give them a moment.
+  for (let t = 0; t < 50 && list.some((n) => (n.shut || n.text === null) && !n.problem); t++) await new Promise((r) => { setTimeout(r, 100); });
+  const shut = list.filter((n) => n.shut);
+  if (shut.length) { toast(`${shut.length === 1 ? 'A note is' : `${shut.length} notes are`} locked with another key, so nothing was exported.`); return; }
+  const unread = list.filter((n) => n.text === null || n.problem);
+  if (unread.length) { toast(`“${unread[0].title}” can’t be read, so nothing was exported.`); return; }
+  if (list.some((n) => n.locked) && !(await ask({ title: 'Export encrypted notes?', text: 'The exported copy isn’t encrypted. Anyone who can open it can read these notes.', actions: [{ label: 'Export', main: true, value: true }] }))) return;
+  const files = [];
+  const used = new Set();
+  for (const n of list) {
+    const rel = base ? n.dir.slice(base.length + 1) : n.dir;
+    const ext = n.ext === 'txt' ? 'txt' : 'md';
+    let path = join(rel, `${fileSafe(n.title)}.${ext}`);
+    for (let k = 2; used.has(path.toLowerCase()); k++) path = join(rel, `${fileSafe(n.title)} ${k}.${ext}`);
+    used.add(path.toLowerCase());
+    files.push({ path, text: n.text, mtime: n.mtime });
+  }
+  const one = !zipName;
+  const name = one ? nameOf(files[0].path) : zipName;
+  const data = toBase64(one ? new TextEncoder().encode(files[0].text) : makeZip(files));
+  const r = await attempt(host.call('saveFile', { name, data }));
+  if (r?.path) toast(one ? `Exported “${list[0].title}”` : `Exported ${files.length} note${files.length === 1 ? '' : 's'}`);
+}
+
 function show(cur) {
   closeFind();
   if (!cur) {
@@ -653,6 +798,9 @@ function show(cur) {
     paper.replaceChildren(none);
     main.classList.remove('scrolled');
     main.classList.add('none');
+    main.classList.remove('read-only');
+    editor.setReadOnly(false);
+    titleBox.readOnly = false;
     banner.hidden = true;
     status.replaceChildren();
     drawList();
@@ -664,6 +812,7 @@ function show(cur) {
   titleBox.value = cur.title;
   editor.last = null;
   editor.load(cur.doc);
+  showReadOnly();
   paper.scrollTop = 0;
   fitTitle();
   set('last', cur.note?.path || '');
@@ -743,8 +892,13 @@ tagInput.addEventListener('keydown', (e) => {
 
 function drawBanner() {
   const n = lib.cur?.note;
-  banner.hidden = !n || !(n.trashed || n.archived);
+  const ro = readOnlyNow();
+  banner.hidden = !n || !(n.trashed || n.archived || ro);
   if (banner.hidden) return;
+  if (!n.trashed && !n.archived) {
+    banner.replaceChildren(svg('eye', 15), h('span', {}, 'This note is read only.'), h('button', { class: 'btn', onclick: () => setReadOnly(n, false) }, 'Make writable'));
+    return;
+  }
   banner.replaceChildren(svg(n.trashed ? 'trash' : 'archive', 15), h('span', {}, n.trashed ? 'This note is in the Trash.' : 'This note is archived.'), h('button', { class: 'btn', onclick: () => (n.trashed ? markNote(n, { trashed: false }) : archive(n)) }, n.trashed ? 'Put back' : 'Unarchive'), n.trashed ? h('button', { class: 'btn warn', onclick: () => deleteNote(n) }, 'Delete…') : '');
 }
 
@@ -947,7 +1101,7 @@ function drawTools() {
   styleButton.firstChild.textContent = editor.plain ? 'Plain text' : STYLE_NAMES[s.t] ?? 'Text';
   for (const k of ['b', 'i', 'u', 's', 'h', 'c', 'a']) { fmt[k].classList.toggle('on', !!s.marks[k]); fmt[k].setAttribute('aria-pressed', String(!!s.marks[k])); }
   for (const k of ['bullet', 'number', 'todo', 'quote']) { fmt[k].classList.toggle('on', s.t === k); fmt[k].setAttribute('aria-pressed', String(s.t === k)); }
-  const off = editor.plain || s.t === 'raw';
+  const off = editor.plain || s.t === 'raw' || editor.readOnly;
   [styleButton, ...Object.values(fmt)].forEach((b) => { b.disabled = off || !lib.cur; });
   const n = lib.cur?.note;
   const is = n || (lib.cur ? metaOf(lib.cur.doc.front) : {});
@@ -1158,7 +1312,7 @@ function command(id) {
   const run = {
     new: () => newNote(),
     lock: () => lock.lock(true),
-    newFolder: () => newFolder(isFolder(get('scope')) ? get('scope') : ''),
+    newFolder: () => newFolder(''),
     quick: () => quickOpen(),
     star: () => toggleMark('starred'),
     archive: () => lib.cur?.note && archive(lib.cur.note),
@@ -1168,7 +1322,7 @@ function command(id) {
     settings: () => openPrefs(app),
     search: () => { if (!get('list')) set('list', true); searchBox.focus(); searchBox.select(); },
     find: () => openFind(),
-    replace: () => openFind(true),
+    replace: () => openFind(!editor.readOnly),
     findNext: () => (findBar.hidden ? openFind() : step(1)),
     findPrevious: () => (findBar.hidden ? openFind() : step(-1)),
     undo: () => (editor.hasFocus() || !/INPUT|TEXTAREA/.test(document.activeElement?.nodeName) ? lib.cur && editor.undo() : document.execCommand('undo')),
@@ -1185,6 +1339,9 @@ function command(id) {
     normalSize: () => set('size', 16),
     trash: () => lib.cur?.note && trashNote(lib.cur.note),
     pin: () => togglePin(),
+    readonly: () => lib.cur?.note && !lib.cur.doc.plain && setReadOnly(lib.cur.note, !readOnlyNow()),
+    exportNote: () => lib.cur?.note && exportNotes([lib.cur.note]),
+    exportAll: () => exportAll(),
     folder: () => openPrefs(app, 'storage'),
     link: () => editLink(),
     bold: () => editor.toggle('b'), italic: () => editor.toggle('i'), underline: () => editor.toggle('u'), strike: () => editor.toggle('s'), highlight: () => editor.toggle('h'), code: () => editor.toggle('c'),
@@ -1193,7 +1350,7 @@ function command(id) {
     indent: () => editor.indent(1), outdent: () => editor.indent(-1), moveUp: () => editor.move(-1), moveDown: () => editor.move(1), clear: () => editor.clear(),
   }[id];
   if (!run) return;
-  const needsNote = !['new', 'lock', 'quick', 'import', 'newFolder', 'save', 'settings', 'search', 'panels', 'sidebar', 'bigger', 'smaller', 'normalSize', 'folder'].includes(id);
+  const needsNote = !['new', 'lock', 'quick', 'import', 'exportAll', 'newFolder', 'save', 'settings', 'search', 'panels', 'sidebar', 'bigger', 'smaller', 'normalSize', 'folder'].includes(id);
   if (needsNote && !lib.cur) return;
   run();
 }
@@ -1204,7 +1361,7 @@ addEventListener('keydown', (e) => {
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod) return;
   const k = e.key.toLowerCase();
-  const id = e.altKey ? null : e.shiftKey ? { f: 'search', n: 'newFolder', t: 'tag', a: 'archive', d: 'star', g: 'findPrevious', v: 'pastePlain' }[k] : { n: 'new', p: 'quick', s: 'save', f: 'find', g: 'findNext', k: 'link', l: 'lock', ',': 'settings', '\\': 'panels', '=': 'bigger', '+': 'bigger', '-': 'smaller', 0: 'normalSize' }[k];
+  const id = e.altKey ? null : e.shiftKey ? { f: 'search', n: 'newFolder', t: 'tag', a: 'archive', d: 'star', g: 'findPrevious', v: 'pastePlain', e: 'exportNote', r: 'readonly' }[k] : { n: 'new', p: 'quick', s: 'save', f: 'find', g: 'findNext', k: 'link', l: 'lock', ',': 'settings', '\\': 'panels', '=': 'bigger', '+': 'bigger', '-': 'smaller', 0: 'normalSize' }[k];
   if (id) { e.preventDefault(); command(id); }
 });
 if (native) addEventListener('contextmenu', (e) => e.preventDefault());

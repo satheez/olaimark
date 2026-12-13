@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.0 – 13 December 2026
+
+- **Read only:** make any note read only from its menu, or with ⇧⌘R (Ctrl+Shift+R on Windows). It can be read, selected and copied, but not changed until you make it writable again. No key is needed, and the setting travels with the note to your other computers.
+- **Export:** export a note as a Markdown file, or a folder or all your notes as a zip that keeps your folders. Encrypted notes are exported readable, after Olaimark asks. Use the note's menu, a folder's menu, **All notes**' menu, or ⇧⌘E (Ctrl+Shift+E) for the open note.
+- **Dragging:** drag notes and folders in the sidebar on both Mac and Windows. Drop a folder on another folder to put it inside, or on the **Folders** heading to move it to the top. Folders also have **Move to…** in their menu.
+- **New folders** go at the top level unless you pick another place in the dialog. Before, a new folder always went inside the folder that was open.
+- Opening another folder, tag or list now shows its top note, or an empty page if it has none, instead of the note from before.
+
 ## 3.1.0 – 9 December 2026
 
 - **Windows:** Olaimark for Windows 10 and 11, on Intel, AMD and Arm PCs. It opens the same notes folder and the same encrypted notes with the same key. The key is kept in Windows Credential Manager while the lock is off.

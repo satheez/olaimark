@@ -2,9 +2,10 @@
 //   ---
 //   tags: [work, "Team: Atlas"]
 //   pinned: true
+//   readonly: true   (opens for reading only, until made writable)
 //   ---
 // Other lines there belong to other apps and are left alone.
-export const FLAGS = ['pinned', 'starred', 'archived', 'trashed'];
+export const FLAGS = ['pinned', 'starred', 'archived', 'trashed', 'readonly'];
 const isOn = (v) => /^(?:true|yes)$/i.test(v.trim());
 export const tagKey = (t) => t.normalize('NFC').toLowerCase();
 export const cleanTag = (t) => t.normalize('NFC').replace(/[\u0000-\u001f]+/g, ' ').replace(/^[#\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ').slice(0, 60);
@@ -22,7 +23,7 @@ const quote = (t) => (/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _./+&-]*$/u.test(t) && !/^(
 const splitList = (s) => (s.match(/\s*(?:"(?:[^"\\]|\\.)*"(?=\s*(?:,|$))|'(?:[^']|'')*'(?=\s*(?:,|$))|[^,]+)/g) || []).map(unquote);
 
 export function metaOf(front) {
-  const out = { pinned: false, starred: false, archived: false, trashed: false, tags: [] };
+  const out = { pinned: false, starred: false, archived: false, trashed: false, readonly: false, tags: [] };
   if (!front) return out;
   const lines = front.replace(/\r/g, '').split('\n');
   lines.forEach((l, k) => {

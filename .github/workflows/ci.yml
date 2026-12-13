@@ -41,6 +41,7 @@ jobs:
           python3 dev/e2e_org.py "$RUNNER_TEMP"
           python3 dev/e2e_lock.py "$RUNNER_TEMP"
           python3 dev/e2e_windows.py "$RUNNER_TEMP"
+          python3 dev/e2e_folders.py "$RUNNER_TEMP"
 
   mac:
     name: Mac app

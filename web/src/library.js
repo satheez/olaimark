@@ -662,9 +662,21 @@ export class Library extends EventTarget {
   async renameFolder(path, name) {
     const base = cleanTitle(name);
     if (!base || base === nameOf(path)) return path;
+    return this.placeFolder(path, dirOf(path), base);
+  }
+
+  /** Move a folder, with everything in it, into another one, or to the top with ''. */
+  async moveFolder(path, parent) {
+    if (parent === path || parent.startsWith(`${path}/`)) throw new Error('A folder can’t go inside itself.');
+    if (dirOf(path) === parent) return path;
+    if (parent && !this.folders.has(parent)) throw new Error('That folder isn’t there any more.');
+    return this.placeFolder(path, parent, nameOf(path));
+  }
+
+  async placeFolder(path, parent, base) {
     await this.save();
     return this.run(async () => {
-      const to = freePath(dirOf(path), base, '', (p) => this.taken(p, path));
+      const to = freePath(parent, base, '', (p) => this.taken(p, path));
       const r = await this.host.call('move', { from: path, to });
       if (r.exists) throw new Error('A folder with that name already exists.');
       const swap = (p) => (p === path || p.startsWith(`${path}/`) ? to + p.slice(path.length) : p);

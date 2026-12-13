@@ -141,15 +141,18 @@ export class Suggest {
 // ---- Dialogs ----
 
 /** Resolves to the chosen button's value (or the text, with `input`), or null. */
-export function ask({ title, text, input, placeholder, cancel = 'Cancel', actions }) {
+/** A question in a dialog. With `choose` ({ label, options: [{ value, label }], value }) there is
+ *  also a list to pick from, and the answer is { value, choice } instead of the typed text. */
+export function ask({ title, text, input, placeholder, cancel = 'Cancel', actions, choose }) {
   closeMenu();
   const before = document.activeElement;
   return new Promise((done) => {
     const field = input !== undefined && h('input', { value: input, placeholder: placeholder || '', 'aria-label': title, spellcheck: 'false' });
+    const list = choose && h('select', { 'aria-label': choose.label }, choose.options.map((o) => h('option', { value: o.value, selected: o.value === choose.value ? '' : undefined }, o.label)));
     const d = h('dialog', { class: 'ask', 'aria-label': title });
     let answer = null;
-    d.append(h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); const main = actions.find((a) => a.main); answer = field ? field.value : main?.value ?? null; d.close(); } },
-      h('h2', {}, title), text && h('p', {}, text), field,
+    d.append(h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); const main = actions.find((a) => a.main); answer = field ? field.value : main?.value ?? null; if (list) answer = { value: answer, choice: list.value }; d.close(); } },
+      h('h2', {}, title), text && h('p', {}, text), field, list && h('label', { class: 'choose' }, h('span', {}, choose.label), list),
       h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, cancel),
         actions.map((a) => h('button', { type: a.main ? 'submit' : 'button', class: `btn ${a.main ? 'main' : ''} ${a.warn ? 'warn' : ''}`, onclick: a.main ? undefined : () => { answer = a.value; d.close(); } }, a.label)))));
     d.addEventListener('close', () => { d.remove(); before?.focus?.({ preventScroll: true }); done(answer); });

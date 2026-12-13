@@ -66,7 +66,13 @@ How numbers look is up to you, in **Settings > Writing**: 1, a, i by level, or 1
 
 **Tags.** Click **Add tag** under a note's title. A note can have several. Right-click a tag in the sidebar to rename it, give it an icon and colour, or add it to Favourites.
 
-**Folders.** Click **+** next to Folders in the sidebar. Drag notes onto a folder, or use **Move to…** in the note's menu. Folders are real folders on your disk.
+**Folders.** Click **+** next to Folders in the sidebar. A new folder goes at the top level; to put it inside another folder, pick that folder under **In**. Folders are real folders on your disk.
+
+**Moving notes and folders.** Drag a note onto a folder, or use **Move to…** in its menu. Drag a folder onto another folder to put it inside, or onto the **Folders** heading to move it back to the top. Notes can also be dragged onto a tag, **Starred**, **Archived** or **Trash**.
+
+**Read only.** Choose **Make read only** in a note's menu, so it can't be changed by accident. You can still read, select and copy it. Click **Make writable** above the note to edit it again. No key is needed; for privacy, use encryption instead.
+
+**Export.** Choose **Export…** in a note's menu for a Markdown file, **Export folder…** in a folder's menu, or **Export all notes…** in the menu of **All notes**. More than one note is saved as a zip that keeps your folders. Exported files are ordinary text, even for encrypted notes, so keep them somewhere safe.
 
 **Favourites.** Right-click a tag, folder or saved search and choose **Add to Favourites**, so it stays at the top of the sidebar.
 
@@ -173,6 +179,8 @@ On Windows, use **Ctrl** for ⌘, **Alt** for ⌥ and **Shift** for ⇧. **Setti
 | Add a tag | ⇧⌘T |
 | Star | ⇧⌘D |
 | Archive | ⇧⌘A |
+| Read only or writable | ⇧⌘R |
+| Export the note | ⇧⌘E |
 | Save now | ⌘S |
 | Hide the sidebars | ⌘\ |
 | Lock Olaimark | ⌘L |
