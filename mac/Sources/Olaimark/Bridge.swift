@@ -107,6 +107,13 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
                 let r = try f.read(path)
                 return ["text": r.text, "mtime": r.info.modified, "size": r.info.size] as [String: Any]
             }
+        case "readFile":
+            let path = try args.text("path")
+            return try await onDisk { f in try readPicture(f, path) }
+        case "writeFile":
+            let path = try args.text("path")
+            let data = try args.text("data")
+            return try await onDisk { f in try writePicture(f, path, data) }
         case "write":
             let path = try args.text("path")
             let text = try args.text("text")
@@ -392,4 +399,29 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         try TamilDictionary.adopt(url)
         return ["picked": true]
     }
+}
+
+// ---- Pictures in notes ----
+// Notes show pictures from anywhere in the notes folder. New ones are kept in .attachments, which
+// isn't listed as a folder. An encrypted note's pictures are encrypted text files instead.
+
+private let pictureTypes: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "avif"]
+
+private func readPicture(_ f: NotesFolder, _ path: String) throws -> Any {
+    let url = try f.url(path)
+    guard pictureTypes.contains(url.pathExtension.lowercased()) else { throw NotesError("Only pictures can be read this way.") }
+    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    guard size <= 25_000_000 else { throw NotesError("That picture is too big to show.") }
+    guard let data = try? Data(contentsOf: url) else { throw NotesError("That picture isn’t there.") }
+    return ["data": data.base64EncodedString()]
+}
+
+private func writePicture(_ f: NotesFolder, _ path: String, _ data: String) throws -> Any {
+    guard path.hasPrefix(".attachments/") else { throw NotesError("New pictures go in .attachments.") }
+    let url = try f.url(path)
+    guard pictureTypes.contains(url.pathExtension.lowercased()), let bytes = Data(base64Encoded: data) else { throw NotesError("That isn’t a picture.") }
+    if FileManager.default.fileExists(atPath: url.path) { return ["exists": true] }
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try bytes.write(to: url, options: .withoutOverwriting)
+    return ["saved": true]
 }

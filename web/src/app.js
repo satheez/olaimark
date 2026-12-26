@@ -11,7 +11,9 @@ import { OS } from './words.js';
 import { countWords, textOf, caret } from './model.js';
 import { nameOf, dirOf, cleanTitle, join } from './names.js';
 import { makeZip, toBase64 } from './zip.js';
-import { NOTE, safeHref, write } from './markdown.js';
+import { parseImage } from './table.js';
+import { resolvePath, relativePath } from './library.js';
+import { NOTE, read, safeHref, toPlainText, write } from './markdown.js';
 import { Locking } from './locking.js';
 import { Suggest, ask, clearToasts, closeMenu, h, iconButton, isMac, keys, menu, popover, svg, toast } from './ui.js';
 import { openPrefs } from './prefs.js';
@@ -78,6 +80,8 @@ const tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'Formatt
   h('i', { class: 'gap p3' }),
   tool('quote', 'quote', 'Quote', () => editor.type('quote'), { cls: 'p3' }),
   tool('hr', 'divider', 'Divider', () => editor.divider(), { cls: 'p3' }),
+  tool('table', 'table', 'Table', () => editor.insertTable(), { key: 'alt mod t', cls: 'p3' }),
+  tool('img', 'image', 'Picture', () => pickPicture(), { key: 'alt mod i', cls: 'p3' }),
   (fmt.over = iconButton('more', 'More formatting', () => overMenu(), { keep: true, cls: 'ov' })));
 
 const starButton = iconButton('star', 'Star note', () => toggleMark('starred'));
@@ -634,6 +638,7 @@ const noteMenu = (n, inBar) => (n.shut ? [
   { label: 'Duplicate', icon: 'copy', run: async () => { const c = await attempt(lib.duplicate(n)); if (c) openNote(c.path); } },
   n.ext !== 'txt' && { label: n.readonly ? 'Make writable' : 'Make read only', icon: n.readonly ? 'rename' : 'eye', key: inBar ? 'shift mod r' : undefined, run: () => setReadOnly(n, !n.readonly) },
   { label: 'Export…', icon: 'download', key: inBar ? 'shift mod e' : undefined, run: () => exportNotes([n]) },
+  { label: 'History…', icon: 'clock', run: () => showHistory(n) },
   '-',
   lock.encrypts && !n.locked && { label: 'Encrypt', icon: 'shield', run: () => attempt(lib.setLocked(n, true)) },
   n.ext === 'txt' && { label: 'Turn on formatting', icon: 'wand', run: async () => { const p = await attempt(lib.makeFormatted(n)); if (p) openNote(p, true); } },
@@ -770,6 +775,141 @@ async function newNote(where = get('scope')) {
   titleBox.focus();
 }
 
+// ---- Pictures and tables in notes ----
+
+const pictures = new Map(); // path in the notes folder → Promise of a URL to show it
+/** A picture written in the open note, ready to show, or null. Pictures on the web aren't loaded. */
+editor.options.image = (ref) => {
+  if (/^data:image\//i.test(ref)) return Promise.resolve(ref);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return Promise.resolve(null);
+  let path;
+  try { path = resolvePath(lib.cur?.dir || '', decodeURI(ref)); } catch { path = null; }
+  if (!path) return Promise.resolve(null);
+  if (!pictures.has(path)) {
+    pictures.set(path, lib.readPicture(path).then(({ bytes, type }) => URL.createObjectURL(new Blob([bytes], { type }))).catch(() => { pictures.delete(path); return null; }));
+  }
+  return pictures.get(path);
+};
+
+const pictureInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: '', hidden: '', onchange: () => { const files = [...pictureInput.files]; pictureInput.value = ''; addPictures(files); } });
+document.body.append(pictureInput);
+function pickPicture() {
+  if (!lib.cur || editor.readOnly || editor.plain) return;
+  pictureInput.click();
+}
+
+/** Big photos are made smaller, so notes stay quick to sync. GIFs are kept as they are. */
+async function preparePicture(file) {
+  const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[file.type];
+  if (!ext) throw new Error('Olaimark can show PNG, JPEG, GIF and WebP pictures.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (ext === 'gif' || (bytes.length < 1_500_000 && ext !== 'webp')) return { bytes, ext };
+  const pic = await createImageBitmap(file);
+  const scale = Math.min(1, 2400 / Math.max(pic.width, pic.height));
+  if (scale === 1 && bytes.length < 1_500_000) return { bytes, ext };
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(pic.width * scale), height: Math.round(pic.height * scale) });
+  canvas.getContext('2d').drawImage(pic, 0, 0, canvas.width, canvas.height);
+  const keepPng = ext === 'png' && bytes.length < 4_000_000;
+  const blob = await new Promise((done) => { canvas.toBlob(done, keepPng ? 'image/png' : 'image/jpeg', 0.86); });
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: keepPng ? 'png' : 'jpg' };
+}
+
+async function addPictures(files) {
+  const c = lib.cur;
+  if (!c || editor.readOnly || editor.plain) return;
+  const sealed = c.note ? !!c.note.locked : !!c.locked;
+  for (const file of files) {
+    try {
+      const { bytes, ext } = await preparePicture(file);
+      if (sealed && bytes.length > 4_000_000) throw new Error('Pictures in encrypted notes can be up to 4 MB.');
+      const ref = await lib.addPicture(bytes, ext, c.dir, sealed);
+      if (lib.cur !== c) return;
+      editor.insertImage({ alt: '', path: ref });
+    } catch (e) {
+      toast(`“${file.name}” wasn’t added. ${e.message}`);
+    }
+  }
+}
+editor.addEventListener('files', (e) => addPictures(e.detail.files));
+
+editor.addEventListener('widget', (e) => {
+  const { kind, k, r, c, el } = e.detail;
+  if (kind === 'table') {
+    const op = (o) => () => editor.tableOp(k, o, r, c);
+    menu([
+      { head: 'Table' },
+      { label: 'Row above', icon: 'up', off: r === 0, run: op('rowAbove') }, { label: 'Row below', icon: 'down', run: op('rowBelow') },
+      { label: 'Column left', icon: 'outdent', run: op('colLeft') }, { label: 'Column right', icon: 'indent', run: op('colRight') },
+      '-',
+      { label: 'Align left', icon: 'lines', run: op('left') }, { label: 'Align centre', icon: 'lines', run: op('center') }, { label: 'Align right', icon: 'lines', run: op('right') },
+      '-',
+      { label: 'Delete row', icon: 'x', off: r === 0, run: op('deleteRow') }, { label: 'Delete column', icon: 'x', run: op('deleteCol') },
+      { label: 'Delete table', icon: 'trash', run: op('delete') },
+    ], el, { focus: false });
+    return;
+  }
+  menu([
+    { label: 'Description…', icon: 'rename', run: async () => { const alt = await ask({ title: 'Describe the picture', text: 'Shown under it, and read out by screen readers.', input: e.detail.img.alt, placeholder: 'What it shows', actions: [{ label: 'Save', main: true }] }); if (alt !== null && alt !== undefined) editor.describeImage(k, alt.trim()); } },
+    { label: 'Delete picture', icon: 'trash', run: () => editor.removeAtom(k) },
+  ], el, { focus: false });
+});
+
+// ---- History ----
+// Olaimark keeps the version before each spell of editing (at most one every ten minutes), so a
+// bad edit or a sync mix-up can be undone days later. Kept with the notes, encrypted with them.
+
+function versionTime(t) {
+  const d = new Date(t);
+  const today = new Date();
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === today.toDateString()) return `Today, ${time}`;
+  if (d.toDateString() === new Date(today - 864e5).toDateString()) return `Yesterday, ${time}`;
+  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })}, ${time}`;
+}
+
+async function showHistory(n) {
+  await lib.save().catch(() => {});
+  let list;
+  try { list = await lib.versions(n); } catch (e) { toast(e.message); return; }
+  if (!list.length) { toast(`No earlier versions of “${n.title}” yet. One is kept each time you start editing it.`); return; }
+  const before = document.activeElement;
+  const d = h('dialog', { class: 'history', 'aria-label': `History of ${n.title}` });
+  const view = h('pre', { class: 'text', tabindex: '0' });
+  // Shown as the note reads, without its Markdown and front matter.
+  const readable = (t) => { try { return toPlainText(read(t, false).blocks); } catch { return t; } };
+  const words = (t) => (readable(t).match(/[\p{L}\p{N}]+/gu) || []).length;
+  let pick = 0;
+  const rows = list.map((v, k) => h('button', { type: 'button', class: 'v', role: 'option', onclick: () => choose(k) }, h("b", {}, versionTime(v.t)), h('span', {}, `${words(v.text)} words`)));
+  function choose(k) {
+    pick = k;
+    rows.forEach((x, j) => x.setAttribute('aria-selected', String(j === k)));
+    view.textContent = readable(list[k].text);
+    view.scrollTop = 0;
+  }
+  const close = () => { d.close(); d.remove(); before?.focus?.(); };
+  d.append(
+    h('h2', {}, `History of “${n.title}”`),
+    h('div', { class: 'cols' }, h('div', { class: 'list', role: 'listbox', 'aria-label': 'Versions' }, rows), view),
+    h('div', { class: 'acts' },
+      h('button', { type: 'button', class: 'btn', onclick: async () => { await host.call('copy', { text: list[pick].text }).catch(() => navigator.clipboard?.writeText(list[pick].text)); toast('Copied'); } }, 'Copy'),
+      h('span', { class: 'grow' }),
+      h('button', { type: 'button', class: 'btn', onclick: close }, 'Close'),
+      h('button', { type: 'button', class: 'btn main', disabled: readOnlyNow() && lib.cur?.note === n ? '' : undefined, onclick: async () => {
+        const text = list[pick].text;
+        close();
+        if (lib.cur?.note !== n) await openNote(n.path);
+        if (await attempt(lib.restore(n, text))) toast('Earlier version put back. What it said before is in History too.');
+      } }, 'Restore this version')));
+  d.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  d.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); choose(Math.max(0, Math.min(list.length - 1, pick + (e.key === 'ArrowDown' ? 1 : -1)))); rows[pick].focus(); }
+  });
+  document.body.append(d);
+  d.showModal();
+  choose(0);
+  rows[0].focus();
+}
+
 // ---- Read only ----
 // A flag in the note's front matter, like a star, so it goes wherever the note goes. No key: it
 // only keeps a note from being changed by accident.
@@ -812,19 +952,33 @@ async function exportNotes(list, zipName, base = '') {
   if (list.some((n) => n.locked) && !(await ask({ title: 'Export encrypted notes?', text: 'The exported copy isn’t encrypted. Anyone who can open it can read these notes.', actions: [{ label: 'Export', main: true, value: true }] }))) return;
   const files = [];
   const used = new Set();
+  const pics = new Map(); // picture in the notes folder → its place in the export
   for (const n of list) {
     const rel = base ? n.dir.slice(base.length + 1) : n.dir;
     const ext = n.ext === 'txt' ? 'txt' : 'md';
     let path = join(rel, `${fileSafe(n.title)}.${ext}`);
     for (let k = 2; used.has(path.toLowerCase()); k++) path = join(rel, `${fileSafe(n.title)} ${k}.${ext}`);
     used.add(path.toLowerCase());
-    files.push({ path, text: n.text, mtime: n.mtime });
+    // Pictures go in an "attachments" folder of the export, readable, and the links follow them.
+    const text = n.text.replace(/(!\[(?:[^\]\\]|\\.)*\]\(\s*<?)([^\s)>]+)/g, (all, lead, ref) => {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return all;
+      let at;
+      try { at = resolvePath(n.dir, decodeURI(ref)); } catch { at = null; }
+      if (!at) return all;
+      if (!pics.has(at)) pics.set(at, `attachments/${nameOf(at).replace(/\.olai$/, '')}`);
+      return lead + relativePath(rel, pics.get(at));
+    });
+    files.push({ path, text, mtime: n.mtime });
   }
+  for (const [at, path] of pics) {
+    try { files.push({ path, bytes: (await lib.readPicture(at)).bytes }); } catch { /* a picture that isn't there stays a link */ }
+  }
+  if (!zipName && files.length > 1) zipName = `${fileSafe(list[0].title)}.zip`;
   const one = !zipName;
   const name = one ? nameOf(files[0].path) : zipName;
   const data = toBase64(one ? new TextEncoder().encode(files[0].text) : makeZip(files));
   const r = await attempt(host.call('saveFile', { name, data }));
-  if (r?.path) toast(one ? `Exported “${list[0].title}”` : `Exported ${files.length} note${files.length === 1 ? '' : 's'}`);
+  if (r?.path) toast(one ? `Exported “${list[0].title}”` : `Exported ${list.length} note${list.length === 1 ? '' : 's'}`);
 }
 
 function show(cur) {
@@ -1191,6 +1345,7 @@ function overMenu() {
     { label: 'Underline', icon: 'underline', key: 'mod u', on: m.u, run: () => editor.toggle('u') }, { label: 'Strikethrough', icon: 'strike', key: 'shift mod x', on: m.s, run: () => editor.toggle('s') },
     { label: 'Highlight', icon: 'highlight', key: 'shift mod h', on: m.h, run: () => editor.toggle('h') }, { label: 'Code', icon: 'code', key: 'mod e', on: m.c, run: () => editor.toggle('c') },
     '-', { label: 'Link…', icon: 'link', key: 'mod k', on: m.a, run: editLink }, { label: 'Quote', icon: 'quote', run: () => editor.type('quote') }, { label: 'Divider', icon: 'divider', run: () => editor.divider() },
+    { label: 'Table', icon: 'table', key: 'alt mod t', run: () => editor.insertTable() }, { label: 'Picture…', icon: 'image', key: 'alt mod i', run: () => pickPicture() },
   ].map((i) => (i === '-' ? i : { ...i, on: !!i.on })), fmt.over, { focus: false });
 }
 
@@ -1380,6 +1535,9 @@ function command(id) {
     trash: () => lib.cur?.note && trashNote(lib.cur.note),
     pin: () => togglePin(),
     readonly: () => lib.cur?.note && !lib.cur.doc.plain && setReadOnly(lib.cur.note, !readOnlyNow()),
+    table: () => editor.insertTable(),
+    picture: () => pickPicture(),
+    history: () => lib.cur?.note && showHistory(lib.cur.note),
     exportNote: () => lib.cur?.note && exportNotes([lib.cur.note]),
     exportAll: () => exportAll(),
     folder: () => openPrefs(app, 'storage'),
@@ -1401,7 +1559,7 @@ addEventListener('keydown', (e) => {
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod) return;
   const k = e.key.toLowerCase();
-  const id = e.altKey ? null : e.shiftKey ? { f: 'search', n: 'newFolder', t: 'tag', a: 'archive', d: 'star', g: 'findPrevious', v: 'pastePlain', e: 'exportNote', r: 'readonly' }[k] : { n: 'new', p: 'quick', s: 'save', f: 'find', g: 'findNext', k: 'link', l: 'lock', ',': 'settings', '\\': 'panels', '=': 'bigger', '+': 'bigger', '-': 'smaller', 0: 'normalSize' }[k];
+  const id = e.altKey ? (e.shiftKey ? null : { KeyT: 'table', KeyI: 'picture' }[e.code]) : e.shiftKey ? { f: 'search', n: 'newFolder', t: 'tag', a: 'archive', d: 'star', g: 'findPrevious', v: 'pastePlain', e: 'exportNote', r: 'readonly' }[k] : { n: 'new', p: 'quick', s: 'save', f: 'find', g: 'findNext', k: 'link', l: 'lock', ',': 'settings', '\\': 'panels', '=': 'bigger', '+': 'bigger', '-': 'smaller', 0: 'normalSize' }[k];
   if (id) { e.preventDefault(); command(id); }
 });
 if (native) addEventListener('contextmenu', (e) => e.preventDefault());

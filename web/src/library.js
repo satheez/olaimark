@@ -9,6 +9,42 @@ import { cleanTitle, dirOf, freePath, isLocked, join, key, nameOf, randomName, s
 import { textOf } from './model.js';
 import { Layout } from './layout.js';
 
+// Earlier versions of each note, one hidden file per note. Encrypted with the note when it is.
+export const HISTORY = '.olaimark/history';
+const KEEP_VERSIONS = 60;
+const KEEP_CHARS = 3_000_000;
+const VERSION_EVERY = 10 * 60 * 1000;
+// Pictures put into notes.
+export const ATTACHMENTS = '.attachments';
+
+/** A short, steady name for a note's history file: two FNV-1a hashes of its path. */
+function hashPath(path) {
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ 0x5bd1e995;
+  for (const ch of key(path)) {
+    const c = ch.codePointAt(0);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const fromB64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', heic: 'image/heic', avif: 'image/avif' };
+
+/** A path in the notes folder from one written in a note in `dir`, or null if it goes outside. */
+export function resolvePath(dir, ref) {
+  const parts = dir ? dir.split('/') : [];
+  for (const p of ref.split('/')) {
+    if (p === '' || p === '.') continue;
+    if (p === '..') { if (!parts.length) return null; parts.pop(); } else parts.push(p);
+  }
+  return parts.join('/') || null;
+}
+/** How a note in `dir` refers to `path`. */
+export const relativePath = (dir, path) => `${'../'.repeat(dir ? dir.split('/').length : 0)}${path}`;
+
 /** Thrown when a locked note is needed and its key hasn't been entered. */
 export class ShutError extends Error {
   constructor() { super('This note is locked.'); this.shut = true; }
@@ -23,6 +59,8 @@ export class Library extends EventTarget {
     this.notes = new Map();
     this.folders = new Set();
     this.layout = new Layout(host);
+    this.kept = new Map(); // note path → when its last version was kept, this session
+    this.historyWork = Promise.resolve();
     this.cur = null;
     this.queue = Promise.resolve();
     this.epoch = 0; // goes up each time the app is locked
@@ -302,6 +340,7 @@ export class Library extends EventTarget {
       r = { mtime: note.mtime, size: note.size };
       this.emit('created', note);
     } else {
+      if (c.base && c.base !== text && Date.now() - (this.kept.get(c.note.path) || 0) > VERSION_EVERY) this.keepVersion(c.note, c.base);
       r = await this.put(c.note, text, c.mtime);
       if (r.missing) r = await this.put(c.note, text, null);
       if (r.conflict) {
@@ -393,6 +432,7 @@ export class Library extends EventTarget {
         this.notes.delete(from);
         Object.assign(note, { path: to, dir });
         this.notes.set(to, note);
+        this.moveHistory(from, to, true);
         if (this.cur?.note === note) this.cur.dir = dir;
       }
       if (!note.shut && base !== note.title) await this.rewrite(note, { title: base });
@@ -411,6 +451,7 @@ export class Library extends EventTarget {
     this.notes.delete(from);
     Object.assign(note, { path: to, dir, title: splitExt(nameOf(to))[0], ext });
     this.notes.set(to, note);
+    this.moveHistory(from, to, false);
     if (this.cur?.note === note) this.cur.dir = dir;
     this.emit('list');
   }
@@ -613,6 +654,7 @@ export class Library extends EventTarget {
       this.notes.delete(was.path);
       Object.assign(note, made, { keyId: made.keyId, shut: false });
       this.notes.set(note.path, note);
+      this.moveHistory(was.path, note.path, on, true);
       if (cur?.note === note) Object.assign(cur, { locked: on, mtime: note.mtime, title: cur.titleEdited ? cur.title : note.title });
       this.emit('list');
     });
@@ -668,6 +710,115 @@ export class Library extends EventTarget {
     });
   }
 
+  // ---- History ----------------------------------------------------------------------------
+
+  historyPath(path) { return `${HISTORY}/${hashPath(path)}.json`; }
+
+  /** { versions: [{ t, text }], mtime }, oldest first. Throws if it is encrypted and the key isn't here. */
+  async readHistory(path) {
+    let r;
+    try { r = await this.host.call('read', { path: this.historyPath(path) }); } catch { return { versions: [], mtime: null }; }
+    let text = r.text;
+    if (text && !text.trimStart().startsWith('{')) {
+      const u = await this.host.call('unseal', { text });
+      if (u.shut) throw new Error('This note’s history is locked with another key.');
+      text = u.text;
+    }
+    let d = {};
+    try { d = JSON.parse(text || '{}'); } catch { /* damaged: start again */ }
+    const versions = (Array.isArray(d.versions) ? d.versions : []).filter((v) => typeof v?.text === 'string' && Number.isFinite(v?.t));
+    return { versions, mtime: r.mtime };
+  }
+
+  async writeHistory(path, versions, mtime, sealed) {
+    const list = [...versions].sort((x, y) => x.t - y.t);
+    while (list.length > KEEP_VERSIONS || (list.length > 1 && list.reduce((n, v) => n + v.text.length, 0) > KEEP_CHARS)) list.shift();
+    let text = JSON.stringify({ version: 1, versions: list });
+    if (sealed) text = (await this.host.call('seal', { text })).text;
+    return this.host.call('write', { path: this.historyPath(path), text, mtime });
+  }
+
+  /** Adds a version, merging with one written meanwhile on another computer. */
+  async addVersion(note, text, t = Date.now()) {
+    for (let i = 0; i < 3; i++) {
+      const h = await this.readHistory(note.path);
+      if (h.versions.some((v) => v.text === text && Math.abs(v.t - t) < VERSION_EVERY)) return;
+      if (h.versions.at(-1)?.text === text) return;
+      const r = await this.writeHistory(note.path, [...h.versions, { t, text }], h.mtime, note.locked);
+      if (!r.conflict && !r.exists && !r.missing) return;
+    }
+  }
+
+  /** Keeps `text` as an earlier version of the note, in the background. */
+  keepVersion(note, text) {
+    this.kept.set(note.path, Date.now());
+    this.historyWork = this.historyWork.then(() => this.addVersion(note, text)).catch(() => {});
+    return this.historyWork;
+  }
+
+  /** A note's history follows it to a new name or folder, and is encrypted or not as the note is. */
+  moveHistory(from, to, sealed, always = false) {
+    if (from === to && !always) return;
+    this.historyWork = this.historyWork.then(async () => {
+      const old = await this.readHistory(from);
+      if (!old.versions.length) return;
+      const here = from === to ? { versions: [], mtime: old.mtime } : await this.readHistory(to);
+      const seen = new Set(here.versions.map((v) => `${v.t}`));
+      await this.writeHistory(to, [...here.versions, ...old.versions.filter((v) => !seen.has(`${v.t}`))], here.mtime, sealed);
+      // The old file is emptied, so nothing readable is left behind under the old name.
+      if (from !== to) await this.host.call('write', { path: this.historyPath(from), text: '{}', mtime: old.mtime });
+    }).catch(() => {});
+  }
+
+  async versions(note) {
+    await this.historyWork;
+    return (await this.readHistory(note.path)).versions.reverse();
+  }
+
+  /** Puts an earlier version back. What the note says now is kept as a version first. */
+  async restore(note, text) {
+    await this.save();
+    const c = this.cur;
+    if (c?.note !== note) throw new Error('Open the note first.');
+    await this.keepVersion(note, c.base);
+    c.doc = read(text, note.ext === 'txt');
+    c.dirty = true;
+    await this.save();
+    this.emit('reload');
+    return true;
+  }
+
+  // ---- Pictures ------------------------------------------------------------------------------
+
+  /** Saves a picture for a note in `dir`, encrypted if the note is. Returns the path to write in the note. */
+  async addPicture(bytes, ext, dir, sealed) {
+    const name = `${stamp(new Date()).replace(/[^0-9]/g, '')}-${[...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('')}.${ext}`;
+    let path = `${ATTACHMENTS}/${name}`;
+    let r;
+    if (sealed) {
+      path += '.olai';
+      const s = await this.host.call('seal', { text: toB64(bytes) });
+      r = await this.host.call('write', { path, text: s.text, mtime: null });
+    } else r = await this.host.call('writeFile', { path, data: toB64(bytes) });
+    if (r.exists) return this.addPicture(bytes, ext, dir, sealed);
+    return relativePath(dir, path);
+  }
+
+  /** { bytes, type } of a picture in the notes folder. */
+  async readPicture(path) {
+    const sealed = path.endsWith('.olai');
+    const ext = (sealed ? path.slice(0, -5) : path).split('.').pop().toLowerCase();
+    const type = PICTURE_TYPES[ext];
+    if (!type) throw new Error('That isn’t a picture.');
+    if (sealed) {
+      const r = await this.host.call('read', { path });
+      const u = await this.host.call('unseal', { text: r.text });
+      if (u.shut) throw new Error('This picture is locked with another key.');
+      return { bytes: fromB64(u.text), type };
+    }
+    return { bytes: fromB64((await this.host.call('readFile', { path })).data), type };
+  }
+
   async renameFolder(path, name) {
     const base = cleanTitle(name);
     if (!base || base === nameOf(path)) return path;
@@ -693,9 +844,11 @@ export class Library extends EventTarget {
       const notes = [...this.notes.values()];
       this.notes = new Map();
       for (const n of notes) {
+        const was = n.path;
         n.path = swap(n.path);
         n.dir = dirOf(n.path);
         this.notes.set(n.path, n);
+        if (was !== n.path) this.moveHistory(was, n.path, n.locked);
       }
       if (this.cur) this.cur.dir = swap(this.cur.dir);
       this.layout.moved(path, to).catch((e) => this.emit('problem', { what: 'layout', message: e.message }));
@@ -758,6 +911,9 @@ export function previewOf(text) {
     .replace(/^\ufeff/, '')
     .replace(/\\([!-/:-@[-`{-~])/g, (_, c) => String.fromCharCode(0xe000 + c.charCodeAt(0)))
     .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
+    // Tables read as their cells: "Item, Price · Rice, 450".
+    .replace(/^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/gm, '')
+    .replace(/^[ \t]*\|(.*?)\|?[ \t]*$/gm, (_, row) => `${row.split('|').map((c) => c.trim()).filter(Boolean).join(', ')} ·`)
     .replace(/^[ \t]*(?:`{3,}|~{3,}).*$/gm, '')
     .replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm, '')
     .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|(\d+[.)])[ \t]+)/gm, (_, n) => (n ? `${n} ` : ''))

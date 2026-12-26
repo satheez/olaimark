@@ -44,6 +44,8 @@ jobs:
           python3 dev/e2e_folders.py "$RUNNER_TEMP"
           # The Mac app runs the interface in WebKit, so dragging and the rest are checked there too.
           BROWSER=webkit python3 dev/e2e_folders.py "$RUNNER_TEMP"
+          python3 dev/e2e_media.py "$RUNNER_TEMP"
+          BROWSER=webkit python3 dev/e2e_media.py "$RUNNER_TEMP"
 
   mac:
     name: Mac app

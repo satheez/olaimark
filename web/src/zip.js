@@ -27,7 +27,7 @@ function dosTime(ms) {
   };
 }
 
-/** files: [{ path: 'Folder/Note.md', text, mtime? }]. Returns the zip's bytes. */
+/** files: [{ path: 'Folder/Note.md', text or bytes, mtime? }]. Returns the zip's bytes. */
 export function makeZip(files, now = Date.now()) {
   const enc = new TextEncoder();
   const parts = [];
@@ -35,7 +35,7 @@ export function makeZip(files, now = Date.now()) {
   let offset = 0;
   for (const f of files) {
     const name = enc.encode(f.path);
-    const data = enc.encode(f.text);
+    const data = f.bytes || enc.encode(f.text);
     const crc = crc32(data);
     const { time, date } = dosTime(f.mtime || now);
     const local = new DataView(new ArrayBuffer(30));

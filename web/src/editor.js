@@ -6,8 +6,11 @@
 import * as M from './model.js';
 import { fromPlainText, inline, toHtml, toPlainText } from './markdown.js';
 import { blocksFromHtml } from './paste.js';
+import { editTable, imageSource, newTable, parseImage, parseTable, tableSource } from './table.js';
 
-const { caret, collapsed, isList, isLiteral, lengthOf, ordered, textOf } = M;
+const { caret, collapsed, isAtom, isList, isLiteral, lengthOf, ordered, textOf } = M;
+// Tables and pictures are drawn by the editor but edited by their own controls, not as text.
+const inWidget = (n) => !!(n && (n.nodeType === 1 ? n : n.parentElement)?.closest?.('.widget'));
 const WRAP = [['b', 'strong'], ['i', 'em'], ['u', 'u'], ['s', 's'], ['h', 'mark'], ['c', 'code']];
 const READ = { STRONG: 'b', B: 'b', EM: 'i', I: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's', MARK: 'h', CODE: 'c' };
 const isMac = /Mac/.test(navigator.platform);
@@ -35,7 +38,7 @@ export class Editor extends EventTarget {
     root.setAttribute('autocapitalize', 'off');
     root.setAttribute('writingsuggestions', 'false');
 
-    const on = (n, f) => root.addEventListener(n, f.bind(this));
+    const on = (n, f) => root.addEventListener(n, (e) => { if (!inWidget(e.target) || n === 'dragstart') f.call(this, e); });
     on('beforeinput', this.onBeforeInput);
     on('input', this.onInput);
     on('keydown', this.onKey);
@@ -45,7 +48,12 @@ export class Editor extends EventTarget {
     on('cut', (e) => this.onCopy(e, true));
     on('paste', this.onPaste);
     on('dragstart', (e) => e.preventDefault());
-    on('drop', (e) => e.preventDefault());
+    on('drop', (e) => {
+      e.preventDefault();
+      const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
+      if (files.length && !this.readOnly && !this.plain) this.emit('files', { files });
+    });
+    on('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
     on('mousedown', this.onMouseDown);
     on('click', this.onClick);
     document.addEventListener('selectionchange', () => {
@@ -66,6 +74,7 @@ export class Editor extends EventTarget {
     this.root.setAttribute('aria-readonly', String(!!on));
     if (on) this.root.tabIndex = 0; else this.root.removeAttribute('tabindex');
     this.pending = this.pendingAt = null;
+    [...this.root.children].forEach((el, k) => { if (this.blocks[k]?.src !== undefined) this.fill(el, this.blocks[k]); });
   }
   hasFocus() { return document.activeElement === this.root; }
 
@@ -91,13 +100,16 @@ export class Editor extends EventTarget {
     el.dataset.t = b.t;
     if (isList(b)) { el.dataset.i = b.i || 0; el.style.setProperty('--i', b.i || 0); } else { delete el.dataset.i; el.removeAttribute('style'); }
     if (b.t === 'todo') el.dataset.c = b.c ? '1' : '0'; else delete el.dataset.c;
-    if (b.t === 'hr') el.contentEditable = 'false'; else el.removeAttribute('contenteditable');
+    if (isAtom(b)) el.contentEditable = 'false'; else el.removeAttribute('contenteditable');
+    if (b.w) el.dataset.w = b.w; else delete el.dataset.w;
+    el.block = b;
     if (/^h\d$/.test(b.t)) { el.setAttribute('role', 'heading'); el.setAttribute('aria-level', b.t[1]); } else { el.removeAttribute('role'); el.removeAttribute('aria-level'); }
     el.replaceChildren(...this.content(b));
   }
 
   content(b) {
     if (b.t === 'hr') return [document.createElement('hr')];
+    if (b.src !== undefined) return [b.w === 'table' ? this.drawTable(b) : this.drawImage(b)];
     const out = b.runs.map((r) => {
       let node = document.createTextNode(r.x);
       for (let k = WRAP.length - 1; k >= 0; k--) {
@@ -196,6 +208,7 @@ export class Editor extends EventTarget {
       const sel = this.sel();
       const next = [...this.root.childNodes].map((n) => {
         if (n.nodeType === 3) return M.para(n.nodeValue);
+        if (n.block && isAtom(n.block)) return n.block;
         const t = n.dataset?.t || 'p';
         const b = { t, runs: t === 'hr' ? [] : this.readRuns(n) };
         if (isList(b)) b.i = +n.dataset.i || 0;
@@ -212,7 +225,7 @@ export class Editor extends EventTarget {
     if (!s) return;
     const idx = s.f.b;
     const old = this.blocks[idx];
-    if (old.t === 'hr') return;
+    if (isAtom(old)) return;
     const runs = this.readRuns(kids[idx]);
     const changed = JSON.stringify(runs) !== JSON.stringify(old.runs);
     const b = changed ? { ...old, runs: isLiteral(old) ? M.plain(runs.map((r) => r.x).join('')) : runs } : old;
@@ -271,6 +284,7 @@ export class Editor extends EventTarget {
   sel() {
     const s = getSelection();
     if (!s.rangeCount || !this.root.contains(s.anchorNode) || !this.root.contains(s.focusNode)) return null;
+    if (inWidget(s.anchorNode) || inWidget(s.focusNode)) return null;
     const a = this.toPos(s.anchorNode, s.anchorOffset);
     const f = this.toPos(s.focusNode, s.focusOffset);
     return a && f ? { a, f } : null;
@@ -278,6 +292,7 @@ export class Editor extends EventTarget {
 
   point({ b, o }) {
     const el = this.root.children[Math.min(b, this.root.children.length - 1)];
+    if (isAtom(this.blocks[b])) return [el, 0];
     const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let n;
     let last = null;
@@ -411,7 +426,7 @@ export class Editor extends EventTarget {
     const c = this.cleared();
     const p = c.sel.f;
     const b = c.blocks[p.b];
-    if (this.plain || M.isHeading(b) || b.t === 'hr') return this.split();
+    if (this.plain || M.isHeading(b) || isAtom(b)) return this.split();
     const t = textOf(b);
     if (!isLiteral(b) && (t[p.o - 1] === '\n' || t[p.o] === '\n' || p.o === 0)) return this.split();
     return this.apply(M.insertText(c.blocks, p, '\n', {}));
@@ -422,11 +437,11 @@ export class Editor extends EventTarget {
     if (!s) return false;
     if (!collapsed(s)) {
       const [from, to] = ordered(s);
-      if (from.b === to.b && this.blocks[from.b].t !== 'hr') return false;
+      if (from.b === to.b && !isAtom(this.blocks[from.b])) return false;
       return this.apply(M.deleteRange(this.blocks, from, to));
     }
     const { b, o } = s.f;
-    if (this.blocks[b].t === 'hr') {
+    if (isAtom(this.blocks[b])) {
       const blocks = this.blocks.filter((_, k) => k !== b);
       return this.apply({ blocks: blocks.length ? blocks : [M.para()], sel: caret(Math.max(0, dir < 0 ? b - 1 : b), dir < 0 && b ? lengthOf(this.blocks[b - 1]) : 0) });
     }
@@ -473,7 +488,7 @@ export class Editor extends EventTarget {
       if (!s || e.data == null) return;
       const [from, to] = ordered(s);
       const b = this.blocks[from.b];
-      const own = this.pending || from.b !== to.b || b.t === 'hr' ||
+      const own = this.pending || from.b !== to.b || isAtom(b) ||
         (collapsed(s) && !isLiteral(b) && !M.sameMarks(M.marksAt(b.runs, from.o), leftMarks(b.runs, from.o)));
       if (own) {
         stop();
@@ -529,7 +544,7 @@ export class Editor extends EventTarget {
     if (!s || !collapsed(s)) return;
     const { b, o } = s.f;
     const block = this.blocks[b];
-    if (isLiteral(block) || block.t === 'hr') return;
+    if (isLiteral(block) || isAtom(block)) return;
     const upto = textOf(block).slice(0, o);
     if (typed === ' ') {
       const rules = [
@@ -657,6 +672,8 @@ export class Editor extends EventTarget {
   onPaste(e) {
     e.preventDefault();
     if (this.readOnly) return;
+    const pics = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+    if (pics.length && !this.plain) { this.emit('files', { files: pics }); return; }
     const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
     const html = e.clipboardData.getData('text/html');
     const bare = this.pasteBare;
@@ -698,7 +715,7 @@ export class Editor extends EventTarget {
     const [from, to] = ordered(s);
     if (collapsed(s)) {
       const b = this.blocks[from.b];
-      if (isLiteral(b) || b.t === 'hr') return;
+      if (isLiteral(b) || isAtom(b)) return;
       const now = this.pending || M.marksAt(b.runs, from.o);
       this.pending = { ...now, [k]: now[k] ? undefined : true };
       this.pendingAt = from;
@@ -771,16 +788,236 @@ export class Editor extends EventTarget {
     this.apply({ blocks, sel: s });
   }
 
+  // ---- Tables and pictures ------------------------------------------------------
+
+  /** A table or picture changed from inside: keep its element, which has the focus, and remember it. */
+  replaceAtom(k, b) {
+    if (this.readOnly || !isAtom(this.blocks[k])) return;
+    this.remember('atom');
+    const blocks = this.blocks.slice();
+    blocks[k] = b;
+    if (this.root.children[k]) this.root.children[k].block = b;
+    this.blocks = blocks;
+    this.drawn = blocks;
+    this.emit('change');
+  }
+
+  indexOf(el) { return [].indexOf.call(this.root.children, el.closest('.b')); }
+
+  /** Puts a block (a table or picture) where the caret is, on an empty line if there is one. */
+  insertAtom(atom) {
+    if (this.plain || this.readOnly) return -1;
+    const c = this.cleared();
+    const { b } = c.sel.f;
+    const blocks = c.blocks.slice();
+    const here = blocks[b];
+    const empty = here && !lengthOf(here) && !isAtom(here) && here.t === 'p';
+    const at = empty ? b : b + 1;
+    const add = [atom];
+    if (!blocks[at + (empty ? 1 : 0)] || isAtom(blocks[at + (empty ? 1 : 0)])) add.push(M.para());
+    blocks.splice(at, empty ? 1 : 0, ...add);
+    this.apply({ blocks, sel: caret(Math.min(at + 1, blocks.length - 1), 0) });
+    return at;
+  }
+
+  insertTable(cols = 3, rows = 2) {
+    const k = this.insertAtom({ t: 'raw', w: 'table', src: tableSource(newTable(cols, rows)), runs: [] });
+    if (k >= 0) this.focusCell(k, 0, 0);
+  }
+
+  insertImage(img) { return this.insertAtom({ t: 'raw', w: 'img', src: imageSource(img), runs: [] }); }
+
+  focusCell(k, r, c, end = false) {
+    const cell = this.root.children[k]?.querySelector(`[data-r="${r}"][data-c="${c}"]`);
+    if (!cell) return;
+    cell.focus();
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    range.collapse(!end);
+    if (end) { getSelection().removeAllRanges(); getSelection().addRange(range); } else getSelection().setBaseAndExtent(cell, 0, cell, 0);
+  }
+
+  /** Leave a table or picture for the text before or after it. */
+  leaveAtom(k, dir) {
+    this.root.focus({ preventScroll: true });
+    if (dir > 0) {
+      if (k + 1 < this.blocks.length && !isAtom(this.blocks[k + 1])) { this.select(caret(k + 1, 0)); return; }
+      this.apply({ blocks: [...this.blocks.slice(0, k + 1), M.para(), ...this.blocks.slice(k + 1)], sel: caret(k + 1, 0) });
+    } else if (k > 0 && !isAtom(this.blocks[k - 1])) this.select(caret(k - 1, lengthOf(this.blocks[k - 1])));
+    else this.apply({ blocks: [...this.blocks.slice(0, k), M.para(), ...this.blocks.slice(k)], sel: caret(k, 0) });
+  }
+
+  removeAtom(k) {
+    if (this.readOnly) return;
+    const blocks = this.blocks.filter((_, j) => j !== k);
+    this.root.focus({ preventScroll: true });
+    this.apply({ blocks: blocks.length ? blocks : [M.para()], sel: caret(Math.min(k, Math.max(0, blocks.length - 1)), 0) });
+  }
+
+  /** A change from the table's menu: rows, columns, alignment. */
+  tableOp(k, op, r, c) {
+    const b = this.blocks[k];
+    if (this.readOnly || b?.w !== 'table') return;
+    if (op === 'delete') { this.removeAtom(k); return; }
+    const t = editTable(parseTable(b.src), op, r, c);
+    const blocks = this.blocks.slice();
+    blocks[k] = { ...b, src: tableSource(t), o: undefined };
+    this.apply({ blocks });
+    const rows = t.rows.length;
+    const nr = op === 'rowBelow' ? r + 1 : op === 'rowAbove' ? Math.max(1, r) : op === 'deleteRow' ? Math.min(r, rows) : r;
+    const nc = op === 'colRight' ? c + 1 : op === 'deleteCol' ? Math.min(c, t.head.length - 1) : c;
+    this.focusCell(k, nr, nc);
+  }
+
+  drawTable(b) {
+    const t = parseTable(b.src);
+    const box = document.createElement('div');
+    box.className = 'widget wt';
+    box.contentEditable = 'false';
+    const table = document.createElement('table');
+    const editable = !this.readOnly;
+    const cell = (text, r, c) => {
+      const x = document.createElement(r ? 'td' : 'th');
+      x.textContent = text;
+      x.dataset.r = r;
+      x.dataset.c = c;
+      if (t.align[c]) x.style.textAlign = t.align[c];
+      if (editable) {
+        x.contentEditable = 'true';
+        x.spellcheck = false;
+        x.setAttribute('role', 'textbox');
+        x.setAttribute('aria-label', r ? `Row ${r}, column ${c + 1}` : `Heading, column ${c + 1}`);
+      }
+      return x;
+    };
+    const head = document.createElement('thead');
+    const hr = document.createElement('tr');
+    t.head.forEach((x, c) => hr.append(cell(x, 0, c)));
+    head.append(hr);
+    const body = document.createElement('tbody');
+    t.rows.forEach((row, r) => { const tr = document.createElement('tr'); row.forEach((x, c) => tr.append(cell(x, r + 1, c))); body.append(tr); });
+    table.append(head, body);
+    box.append(table);
+    if (!editable) return box;
+
+    const more = document.createElement('button');
+    more.className = 'wmore';
+    more.type = 'button';
+    more.title = 'Table';
+    more.setAttribute('aria-label', 'Table options');
+    more.textContent = '⋯';
+    box.append(more);
+
+    const read = () => {
+      const rows = [...table.querySelectorAll('tr')].map((tr) => [...tr.children].map((x) => x.textContent.replace(/\s*\n\s*/g, ' ')));
+      return { head: rows[0], align: t.align, rows: rows.slice(1) };
+    };
+    const where = (x) => ({ k: this.indexOf(box), r: +x.dataset.r, c: +x.dataset.c });
+    let lastCell = null;
+    box.addEventListener('focusin', (e) => { if (e.target.dataset.r !== undefined) lastCell = e.target; });
+    box.addEventListener('input', () => {
+      const k = this.indexOf(box);
+      this.replaceAtom(k, { ...this.blocks[k], src: tableSource(read()), o: undefined });
+    });
+    box.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const text = (e.clipboardData?.getData('text/plain') || '').replace(/\s*\n\s*/g, ' ');
+      document.execCommand('insertText', false, text);
+    });
+    box.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') e.preventDefault(); });
+    const menuAt = (x, at) => this.emit('widget', { kind: 'table', ...where(x), el: at || x });
+    more.addEventListener('mousedown', (e) => e.preventDefault());
+    more.addEventListener('click', () => { const x = lastCell && box.contains(lastCell) ? lastCell : table.querySelector('[data-r="0"][data-c="0"]'); menuAt(x, more); });
+    box.addEventListener('contextmenu', (e) => { const x = e.target.closest('[data-r]'); if (!x) return; e.preventDefault(); x.focus(); menuAt(x); });
+    box.addEventListener('keydown', (e) => {
+      const x = e.target.closest?.('[data-r]');
+      if (!x) return;
+      const { k, r, c } = where(x);
+      const cols = t.head.length;
+      const rows = table.querySelectorAll('tr').length;
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const atStart = () => { const s = getSelection(); return s.isCollapsed && s.anchorOffset === 0 && (s.anchorNode === x || s.anchorNode === x.firstChild); };
+      const atEnd = () => { const s = getSelection(); const len = x.textContent.length; return s.isCollapsed && (s.anchorNode === x ? s.anchorOffset === x.childNodes.length : s.anchorOffset === len); };
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const i = r * cols + c + (e.shiftKey ? -1 : 1);
+        if (i < 0) { this.leaveAtom(k, -1); return; }
+        if (i >= rows * cols) { this.tableOp(k, 'rowBelow', r, 0); this.focusCell(k, r + 1, 0); return; }
+        this.focusCell(k, Math.floor(i / cols), i % cols);
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (r + 1 < rows) this.focusCell(k, r + 1, c);
+        else if (e.shiftKey || mod) this.leaveAtom(k, 1);
+        else { this.tableOp(k, 'rowBelow', r, c); }
+        return;
+      }
+      if (e.key === 'Escape') { e.preventDefault(); this.leaveAtom(k, 1); return; }
+      if (e.key === 'ArrowUp' && r === 0) { e.preventDefault(); this.leaveAtom(k, -1); return; }
+      if (e.key === 'ArrowDown' && r === rows - 1) { e.preventDefault(); this.leaveAtom(k, 1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); this.focusCell(k, r - 1, c); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); this.focusCell(k, r + 1, c); return; }
+      if (e.key === 'ArrowLeft' && atStart() && c > 0) { e.preventDefault(); this.focusCell(k, r, c - 1, true); return; }
+      if (e.key === 'ArrowRight' && atEnd() && c < cols - 1) { e.preventDefault(); this.focusCell(k, r, c + 1); }
+    });
+    return box;
+  }
+
+  drawImage(b) {
+    const img = parseImage(b.src) || { alt: '', path: '' };
+    const box = document.createElement('figure');
+    box.className = 'widget wi';
+    box.contentEditable = 'false';
+    box.tabIndex = 0;
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', img.alt || 'Picture');
+    const pic = document.createElement('img');
+    pic.alt = img.alt;
+    pic.draggable = false;
+    box.append(pic);
+    if (img.alt) { const cap = document.createElement('figcaption'); cap.textContent = img.alt; box.append(cap); }
+    const shown = this.options.image ? this.options.image(img.path) : Promise.resolve(null);
+    Promise.resolve(shown).then((url) => {
+      if (url) pic.src = url;
+      else { box.classList.add('missing'); pic.remove(); box.prepend(Object.assign(document.createElement('span'), { className: 'gone', textContent: `Picture not found: ${img.path}` })); }
+    }).catch(() => box.classList.add('missing'));
+    if (this.readOnly) return box;
+    const menu = (at) => this.emit('widget', { kind: 'img', k: this.indexOf(box), el: at, img });
+    box.addEventListener('click', () => { box.focus(); menu(box); });
+    box.addEventListener('contextmenu', (e) => { e.preventDefault(); box.focus(); menu(box); });
+    box.addEventListener('keydown', (e) => {
+      const k = this.indexOf(box);
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
+      if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); this.removeAtom(k); return; }
+      if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); this.leaveAtom(k, 1); return; }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); this.leaveAtom(k, -1); }
+    });
+    return box;
+  }
+
+  /** A picture's description. */
+  describeImage(k, alt) {
+    const b = this.blocks[k];
+    const img = b?.w === 'img' && parseImage(b.src);
+    if (!img || this.readOnly) return;
+    const blocks = this.blocks.slice();
+    blocks[k] = { ...b, src: imageSource({ ...img, alt }), o: undefined };
+    this.apply({ blocks });
+  }
+
   divider() {
     if (this.plain) return;
     const c = this.cleared();
     const { b } = c.sel.f;
     const blocks = c.blocks.slice();
     const here = blocks[b];
-    const empty = !lengthOf(here) && here.t !== 'hr';
+    const empty = !lengthOf(here) && !isAtom(here);
     const after = blocks[b + 1];
     const add = [{ t: 'hr', runs: [] }];
-    if (!after || after.t === 'hr') add.push(M.para());
+    if (!after || isAtom(after)) add.push(M.para());
     blocks.splice(empty ? b : b + 1, empty ? 1 : 0, ...add);
     this.apply({ blocks, sel: caret((empty ? b : b + 1) + 1, 0) });
   }

@@ -49,6 +49,7 @@ enum Menus {
             item("Import from Standard Notes…", "import"),
             item("Export Note…", "exportNote", "e", [.command, .shift]),
             item("Export All Notes…", "exportAll"),
+            item("Note History…", "history"),
             line(),
             item("Save Now", "save", "s"),
             item("Add Tag…", "tag", "t", [.command, .shift]),
@@ -102,6 +103,8 @@ enum Menus {
             item("Move Line Down", "moveDown", down, [.option]),
             line(),
             item("Divider", "divider"),
+            item("Table", "table", "t", [.command, .option]),
+            item("Picture…", "picture", "i", [.command, .option]),
         ]))
         bar.addItem(menu("View", [
             item("Show or Hide Folders", "sidebar", "s", [.command, .option]),
