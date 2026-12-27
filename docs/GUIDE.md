@@ -46,6 +46,10 @@ The large line at the top is the note's title, and also its file name. Below it,
 
 **Pasting.** Text pasted from web pages and other apps keeps its headings, lists and links. ⇧⌘V pastes plain text.
 
+**Tables.** Click the table button in the bar, or press ⌥⌘T, for a new table. Click a cell and type. Tab moves to the next cell, and adds a row when you reach the end; Enter goes to the cell below; Escape leaves the table. The **⋯** at the table's corner adds and deletes rows and columns, aligns a column, or deletes the table. In the file, a table is ordinary Markdown, lined up so it reads well anywhere.
+
+**Pictures.** Paste a picture, drop one onto the note, or click the picture button (⌥⌘I). Click a picture to give it a description, shown under it and read out by screen readers, or to delete it. Pictures are kept in a hidden `.attachments` folder in your notes folder, so they sync with your notes. Big photos are made smaller to keep syncing quick. Pictures from the web aren't loaded, so a note never contacts a website.
+
 **Plain text notes.** A `.txt` note holds words only. To give it formatting, choose **Turn on formatting** from the note's **⋯** menu. To make every new note plain text, change the file type in **Settings > Notes folder**.
 
 ## Lists
@@ -74,7 +78,9 @@ How numbers look is up to you, in **Settings > Writing**: 1, a, i by level, or 1
 
 **Read only.** Choose **Make read only** in a note's menu, so it can't be changed by accident. You can still read, select and copy it. Click **Make writable** above the note to edit it again. No key is needed; for privacy, use encryption instead.
 
-**Export.** Choose **Export…** in a note's menu for a Markdown file, **Export folder…** in a folder's menu, or **Export all notes…** in the menu of **All notes**. More than one note is saved as a zip that keeps your folders. Exported files are ordinary text, even for encrypted notes, so keep them somewhere safe.
+**History.** Choose **History…** in a note's menu to see earlier versions. Olaimark keeps the version from before each spell of editing, at most one every ten minutes and up to 60 in all. Pick one to read it, **Copy** from it, or **Restore this version** to put it back; what the note said before is kept in History too. History is kept in a hidden `.olaimark` folder in your notes folder, so it syncs, and it follows the note when you rename or move it.
+
+**Export.** Choose **Export…** in a note's menu for a Markdown file, **Export folder…** in a folder's menu, or **Export all notes…** in the menu of **All notes**. More than one note, or a note with pictures, is saved as a zip that keeps your folders, with pictures in an `attachments` folder. Exported files are ordinary text, even for encrypted notes, so keep them somewhere safe.
 
 **Favourites.** Right-click a tag, folder or saved search and choose **Add to Favourites**, so it stays at the top of the sidebar.
 
@@ -199,6 +205,8 @@ On Windows, use **Ctrl** for ⌘, **Alt** for ⌥ and **Shift** for ⇧. **Setti
 | Link | ⌘K |
 | Link to a note | type `[[` |
 | Text, Heading 1 to 3 | ⌥⌘0, ⌥⌘1 to ⌥⌘3 |
+| Insert a table | ⌥⌘T |
+| Insert a picture | ⌥⌘I |
 | Paste without formatting | ⇧⌘V |
 | Bigger, smaller text | ⌘+, ⌘− |
 

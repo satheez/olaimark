@@ -76,6 +76,36 @@ sealed class Bridge(MainForm form)
     NotesFolder Folder => folder ?? throw new NotesError("No folder is open.");
 
     /// <summary>Runs file work away from the window. A cloud folder can take a while to answer.</summary>
+    // ---- Pictures in notes
+    // Notes show pictures from anywhere in the notes folder. New ones are kept in .attachments,
+    // which isn't listed as a folder. An encrypted note's pictures are encrypted text files instead.
+
+    static readonly HashSet<string> PictureTypes = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".avif"];
+
+    static object ReadPicture(NotesFolder f, string path)
+    {
+        var file = f.Path(path);
+        if (!PictureTypes.Contains(Path.GetExtension(file).ToLowerInvariant())) throw new NotesError("Only pictures can be read this way.");
+        var info = new FileInfo(file);
+        if (!info.Exists) throw new NotesError("That picture isn’t there.");
+        if (info.Length > 25_000_000) throw new NotesError("That picture is too big to show.");
+        return new { data = Convert.ToBase64String(File.ReadAllBytes(file)) };
+    }
+
+    static object WritePicture(NotesFolder f, string path, string data)
+    {
+        if (!path.StartsWith(".attachments/", StringComparison.Ordinal)) throw new NotesError("New pictures go in .attachments.");
+        var file = f.Path(path);
+        if (!PictureTypes.Contains(Path.GetExtension(file).ToLowerInvariant())) throw new NotesError("That isn’t a picture.");
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(data); }
+        catch (FormatException) { throw new NotesError("That isn’t a picture."); }
+        if (File.Exists(file)) return new { exists = true };
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        using (var s = new FileStream(file, FileMode.CreateNew, FileAccess.Write)) s.Write(bytes);
+        return new { saved = true };
+    }
+
     Task<object> OnDisk(Func<NotesFolder, object> work)
     {
         var f = Folder;
@@ -117,6 +147,17 @@ sealed class Bridge(MainForm form)
                     var r = f.Read(path);
                     return new { text = r.Text, mtime = r.Info.Modified, size = r.Info.Size };
                 });
+            }
+            case "readFile":
+            {
+                var path = args.Text("path");
+                return await OnDisk(f => ReadPicture(f, path));
+            }
+            case "writeFile":
+            {
+                var path = args.Text("path");
+                var data = args.Text("data");
+                return await OnDisk(f => WritePicture(f, path, data));
             }
             case "write":
             {

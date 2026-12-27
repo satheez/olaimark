@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.5.0 – 27 December 2026
+
+- **Tables you can edit.** A table shows as a grid: click a cell and type. Tab moves to the next cell and adds a row at the end; Enter goes down. The **⋯** button at the table's corner adds or deletes rows and columns and aligns a column. Insert one with the table button in the bar, **Format > Table** or ⌥⌘T (Ctrl+Alt+T on Windows). Tables are still ordinary Markdown in the file, lined up so they read well in any editor.
+- **Pictures in notes.** Paste a picture, drop one on the note, or use the picture button, **Format > Picture…** or ⌥⌘I (Ctrl+Alt+I). Pictures are kept in a hidden `.attachments` folder in your notes folder, so they sync with the notes. In an encrypted note, its pictures are encrypted too. Big photos are made smaller. Click a picture to describe it or delete it. Pictures already in your Markdown files, like `![](images/plan.png)`, show too. Pictures from the web are never loaded.
+- **Note history.** Olaimark keeps the version of a note from before each spell of editing, at most one every ten minutes, and up to 60 versions. Choose **History…** in a note's menu to read earlier versions, copy from one or put one back. Putting one back keeps what the note said before, too. History is kept in your notes folder, so it syncs, and it's encrypted with the note. It follows the note when you rename or move it.
+- **Export** now includes the pictures in a note, readable, in an `attachments` folder of the zip.
+
 ## 3.4.0 – 13 December 2026
 
 - **Put folders in your own order:** drag a folder near the top or bottom edge of another folder, and a line shows where it goes. Dropping it on the middle of a folder still puts it inside. **Sort these folders A to Z** in a folder's menu goes back to A to Z.

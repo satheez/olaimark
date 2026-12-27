@@ -26,7 +26,10 @@ export class MemoryHost {
 
   parents(fs, p) { const s = p.split('/'); for (let k = 1; k < s.length; k++) fs.dirs.add(s.slice(0, k).join('/')); }
   get fs() { return this.roots[this.root]; }
-  files(root = this.root) { return Object.fromEntries([...this.roots[root].files].map(([k, v]) => [k, v.text])); }
+  /** The notes folder's files and their text, without the hidden history and pictures unless `all`. */
+  files(root = this.root, all = false) {
+    return Object.fromEntries([...this.roots[root].files].filter(([k]) => all || !/^\.(olaimark|attachments)\//.test(k)).map(([k, v]) => [k, v.text]));
+  }
   tick() { return this.opts.realTime ? Date.now() + this.clock++ / 1000 : this.clock++; }
 
   outside(path, text) {
@@ -58,6 +61,19 @@ export class MemoryHost {
     const files = [...this.fs.files].filter(([p]) => /\.(md|markdown|txt|olai)$/i.test(p) && !/(^|\/)\./.test(p))
       .map(([path, f]) => ({ path, mtime: f.mtime, ctime: f.ctime, size: f.text.length }));
     return { files, folders: [...this.fs.dirs].filter((p) => !/(^|\/)\./.test(p)) };
+  }
+  // Pictures: kept as base64 beside the text files, never listed as notes.
+  do_readFile({ path }) {
+    const f = this.fs.files.get(path);
+    if (!f || f.data === undefined) throw new Error('That picture isn’t there.');
+    return { data: f.data };
+  }
+  do_writeFile({ path, data }) {
+    if (!path.startsWith('.attachments/')) throw new Error('New pictures go in .attachments.');
+    if (this.fs.files.has(path)) return { exists: true };
+    const t = this.tick();
+    this.fs.files.set(path, { text: '', data, mtime: t, ctime: t });
+    return { saved: true };
   }
   do_read({ path }) {
     const f = this.fs.files.get(path);

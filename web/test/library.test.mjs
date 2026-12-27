@@ -275,3 +275,74 @@ test('importing twice adds nothing twice', async () => {
 });
 
 void plain;
+
+// ---- History ----
+
+const settle = (lib) => lib.historyWork;
+
+test('history keeps the version before each spell of editing', async () => {
+  const { lib, host } = await setup({ 'a.md': 'one\n' });
+  await lib.open('a.md');
+  type(lib, 'two');
+  await lib.save();
+  await settle(lib);
+  assert.deepEqual((await lib.versions(lib.notes.get('a.md'))).map((v) => v.text), ['one\n']);
+  type(lib, 'three');
+  await lib.save(); // within ten minutes: no new version
+  assert.deepEqual((await lib.versions(lib.notes.get('a.md'))).map((v) => v.text), ['one\n']);
+  lib.kept.clear(); // as if ten minutes had passed
+  type(lib, 'four');
+  await lib.save();
+  assert.deepEqual((await lib.versions(lib.notes.get('a.md'))).map((v) => v.text), ['three\n', 'one\n'], 'newest first');
+  assert.ok(Object.keys(host.files(undefined, true)).some((p) => p.startsWith('.olaimark/history/')));
+  assert.deepEqual(Object.keys(host.files()), ['a.md'], 'history is never a note');
+  assert.deepEqual([...lib.notes.keys()], ['a.md']);
+});
+
+test('an earlier version can be put back, and what it replaced is kept', async () => {
+  const { lib, host } = await setup({ 'a.md': 'one\n' });
+  await lib.open('a.md');
+  type(lib, 'two');
+  await lib.save();
+  const n = lib.notes.get('a.md');
+  const [first] = await lib.versions(n);
+  assert.equal(await lib.restore(n, first.text), true);
+  assert.equal(host.files()['a.md'], 'one\n');
+  assert.deepEqual((await lib.versions(n)).map((v) => v.text), ['two\n', 'one\n']);
+});
+
+test('history follows a note when it is renamed or moved', async () => {
+  const { lib } = await setup({ 'a.md': 'one\n', 'Work/x.md': 'x' });
+  await lib.open('a.md');
+  type(lib, 'two');
+  await lib.save();
+  await lib.moveTo(lib.notes.get('a.md'), 'Work');
+  await settle(lib);
+  const n = lib.notes.get('Work/a.md');
+  assert.deepEqual((await lib.versions(n)).map((v) => v.text), ['one\n']);
+});
+
+test('pictures are kept in .attachments and read back', async () => {
+  const { lib, host } = await setup({ 'Work/a.md': 'x' });
+  const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 250]);
+  const ref = await lib.addPicture(bytes, 'png', 'Work', false);
+  assert.match(ref, /^\.\.\/\.attachments\/\d{12}-[0-9a-f]{8}\.png$/);
+  const at = ref.slice(3);
+  assert.deepEqual([...(await lib.readPicture(at)).bytes], [...bytes]);
+  assert.equal((await lib.readPicture(at)).type, 'image/png');
+  assert.deepEqual(Object.keys(host.files()), ['Work/a.md'], 'pictures are never notes');
+});
+
+test('a picture in an encrypted note is encrypted too', async () => {
+  const { lib, host } = await setup({ 'a.md': 'x' });
+  host.held = new Set(['k1']);
+  host.current = 'k1';
+  const bytes = new Uint8Array([137, 80, 78, 71, 9, 8, 7]);
+  const ref = await lib.addPicture(bytes, 'png', '', true);
+  assert.match(ref, /^\.attachments\/.+\.png\.olai$/);
+  const stored = host.files(undefined, true)[ref];
+  assert.ok(stored && !stored.includes(btoa(String.fromCharCode(...bytes))), 'not readable on disk');
+  assert.deepEqual([...(await lib.readPicture(ref)).bytes], [...bytes]);
+  host.held = new Set();
+  await assert.rejects(lib.readPicture(ref), /another key|locked/i);
+});

@@ -8,6 +8,7 @@
 //     becomes a `raw` block that shows its source and is written back as is.
 
 import { MARKS, cleanRuns, isList, ordinals, para, plain, textOf, isLiteral } from './model.js';
+import { isImageLine, parseImage, parseTable } from './table.js';
 
 const LIST = /^([ \t]*)([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*)|[ \t]*)$/;
 const FENCE = /^( {0,3})(`{3,}|~{3,})[ \t]*([^`]*)$/;
@@ -236,7 +237,16 @@ function chunk(lines) {
       continue;
     }
     if (line.includes('|') && k + 1 < lines.length && lines[k + 1].includes('|') && TABLE_RULE.test(lines[k + 1])) {
-      raw(toBlank());
+      // A table: shown as a grid, kept as written until it is edited.
+      const e = toBlank();
+      push(k, e, { t: 'raw', w: 'table', src: lines.slice(k, e).join('\n'), runs: [] });
+      k = e;
+      continue;
+    }
+    if (isImageLine(line) && (k + 1 >= lines.length || blank(lines[k + 1]))) {
+      // A picture on a line of its own.
+      push(k, k + 1, { t: 'raw', w: 'img', src: line.trim(), runs: [] });
+      k++;
       continue;
     }
 
@@ -636,6 +646,7 @@ const guardLine = (l) => {
 export function blockSource(b, opts = {}) {
   const { ord = 1, indent = '' } = opts;
   if (b.t === 'hr') return '---';
+  if (b.src !== undefined) return b.src;
   if (b.t === 'raw') return textOf(b);
   if (b.t === 'code') {
     const text = textOf(b);
@@ -794,6 +805,7 @@ export function toPlainText(blocks) {
   return blocks.map((b, k) => {
     const pad = '  '.repeat(b.i || 0);
     if (b.t === 'hr') return '---';
+    if (b.src !== undefined) return b.w === 'img' ? (parseImage(b.src)?.alt || '') : b.src;
     if (b.t === 'bullet') return `${pad}- ${textOf(b)}`;
     if (b.t === 'number') return `${pad}${ord[k]}. ${textOf(b)}`;
     if (b.t === 'todo') return `${pad}- [${b.c ? 'x' : ' '}] ${textOf(b)}`;
@@ -829,6 +841,8 @@ export function toHtml(blocks) {
     if (!isList(b)) {
       shut(0);
       if (b.t === 'hr') out += '<hr>';
+      else if (b.w === 'table') out += tableHtml(b.src);
+      else if (b.w === 'img') out += h(parseImage(b.src)?.alt || '');
       else if (isLiteral(b)) out += `<pre>${h(textOf(b))}</pre>`;
       else if (b.t === 'quote') out += `<blockquote><p>${body}</p></blockquote>`;
       else out += `<${b.t}>${body || '<br>'}</${b.t}>`;
@@ -848,4 +862,10 @@ export function toHtml(blocks) {
   });
   shut(0);
   return out;
+}
+
+function tableHtml(src) {
+  const t = parseTable(src);
+  const row = (cells, tag) => `<tr>${cells.map((c, k) => `<${tag}${t.align[k] ? ` style="text-align:${t.align[k]}"` : ''}>${h(c)}</${tag}>`).join('')}</tr>`;
+  return `<table><thead>${row(t.head, 'th')}</thead><tbody>${t.rows.map((r) => row(r, 'td')).join('')}</tbody></table>`;
 }

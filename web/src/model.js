@@ -15,6 +15,8 @@ export const LITERAL = new Set(['code', 'raw']);
 export const isList = (b) => !!b && LISTS.has(b.t);
 export const isLiteral = (b) => !!b && LITERAL.has(b.t);
 export const isHeading = (b) => !!b && /^h[1-6]$/.test(b.t);
+/** A block with no text to edit: a divider, or a table or picture kept as Markdown in `src`. */
+export const isAtom = (b) => !!b && (b.t === 'hr' || b.src !== undefined);
 
 export const MARKS = ['a', 'b', 'i', 'u', 's', 'h', 'c'];
 
@@ -74,6 +76,7 @@ export const withRuns = (b, runs) => ({ ...b, runs: cleanRuns(runs) });
 
 /** Change the type of a block, dropping whatever the new type can't hold. */
 export function retype(b, t, extra = {}) {
+  if (b.src !== undefined) return b;
   const next = { t, runs: b.runs, o: b.o };
   if (LISTS.has(t)) {
     next.i = b.i || 0;
@@ -188,16 +191,16 @@ export function deleteRange(blocks, from, to) {
   const B = blocks[to.b];
   const runs = [...sliceRuns(A.runs, 0, from.o), ...sliceRuns(B.runs, to.o)];
   let joined;
-  if (A.t === 'hr') joined = B.t === 'hr' ? para() : withRuns(B, sliceRuns(B.runs, to.o));
+  if (isAtom(A)) joined = isAtom(B) ? para() : withRuns(B, sliceRuns(B.runs, to.o));
   else joined = withRuns(A, isLiteral(A) ? plain(runs.map((r) => r.x).join('')) : runs);
-  return { blocks: [...blocks.slice(0, from.b), joined, ...blocks.slice(to.b + 1)], sel: caret(from.b, A.t === 'hr' ? 0 : from.o) };
+  return { blocks: [...blocks.slice(0, from.b), joined, ...blocks.slice(to.b + 1)], sel: caret(from.b, isAtom(A) ? 0 : from.o) };
 }
 
 export function insertText(blocks, pos, text, marks) {
   const b = blocks[pos.b];
   const m = isLiteral(b) ? {} : marks || marksAt(b.runs, pos.o);
   const next = blocks.slice();
-  if (b.t === 'hr') {
+  if (isAtom(b)) {
     next.splice(pos.b + 1, 0, para(text));
     return { blocks: next, sel: caret(pos.b + 1, text.length) };
   }
@@ -210,7 +213,7 @@ export function splitBlock(blocks, pos) {
   const b = blocks[pos.b];
   const next = blocks.slice();
   const text = textOf(b);
-  if (b.t === 'hr') {
+  if (isAtom(b)) {
     next.splice(pos.b + 1, 0, para());
     return { blocks: next, sel: caret(pos.b + 1, 0) };
   }
@@ -262,7 +265,7 @@ export function backspaceAtStart(blocks, idx) {
     next[idx] = b.i ? { ...b, i: b.i - 1 } : retype(b, 'p');
     return { blocks: next, sel: caret(idx, 0) };
   }
-  if (b.t !== 'p' && b.t !== 'hr' && !(isLiteral(b) && lengthOf(b))) {
+  if (b.t !== 'p' && !isAtom(b) && !(isLiteral(b) && lengthOf(b))) {
     next[idx] = retype(b, 'p');
     return { blocks: next, sel: caret(idx, 0) };
   }
@@ -270,6 +273,12 @@ export function backspaceAtStart(blocks, idx) {
   if (prev.t === 'hr') {
     next.splice(idx - 1, 1);
     return { blocks: next, sel: caret(idx - 1, 0) };
+  }
+  if (isAtom(prev)) {
+    // Before a table or picture, Backspace takes away an empty line, never the table itself.
+    if (lengthOf(b)) return { blocks, sel: caret(idx, 0) };
+    next.splice(idx, 1);
+    return { blocks: next.length ? next : [para()], sel: caret(Math.max(0, idx - 1), 0) };
   }
   if (isLiteral(b) || (isLiteral(prev) && lengthOf(b))) return { blocks, sel: caret(idx - 1, lengthOf(prev)) };
   const at = lengthOf(prev);
@@ -287,6 +296,11 @@ export function deleteAtEnd(blocks, idx) {
     next.splice(idx + 1, 1);
     return { blocks: next, sel: caret(idx, lengthOf(b)) };
   }
+  if (isAtom(after)) {
+    if (lengthOf(b) || b.t !== 'p') return { blocks, sel: caret(idx, lengthOf(b)) };
+    next.splice(idx, 1);
+    return { blocks: next, sel: caret(idx, 0) };
+  }
   if (!lengthOf(b) && b.t === 'p') {
     next.splice(idx, 1);
     return { blocks: next, sel: caret(idx, 0) };
@@ -299,7 +313,7 @@ export function deleteAtEnd(blocks, idx) {
 
 const textBlocks = (blocks, from, to) => {
   const out = [];
-  for (let k = from.b; k <= to.b; k++) if (blocks[k].t !== 'hr') out.push(k);
+  for (let k = from.b; k <= to.b; k++) if (!isAtom(blocks[k])) out.push(k);
   return out;
 };
 
@@ -439,13 +453,13 @@ export function sortList(blocks, idx, how) {
 export function insertBlocks(blocks, pos, add) {
   if (!add.length) return { blocks, sel: caret(pos.b, pos.o) };
   const b = blocks[pos.b];
-  if (isLiteral(b)) return insertText(blocks, pos, add.map(textOf).join('\n'), {});
-  if (add.length === 1 && add[0].t === 'p' && b.t !== 'hr') {
+  if (isLiteral(b) && !isAtom(b)) return insertText(blocks, pos, add.map(textOf).join('\n'), {});
+  if (add.length === 1 && add[0].t === 'p' && !isAtom(b)) {
     const next = blocks.slice();
     next[pos.b] = withRuns(b, insertRuns(b.runs, pos.o, add[0].runs));
     return { blocks: next, sel: caret(pos.b, pos.o + lengthOf(add[0])) };
   }
-  if (b.t === 'hr') {
+  if (isAtom(b)) {
     const next = [...blocks.slice(0, pos.b + 1), ...add, ...blocks.slice(pos.b + 1)];
     return { blocks: next, sel: caret(pos.b + add.length, lengthOf(add[add.length - 1])) };
   }
@@ -457,7 +471,7 @@ export function insertBlocks(blocks, pos, add) {
   const last = mid[mid.length - 1];
   let end = lengthOf(last);
   if (right.length) {
-    if (last.t === 'hr' || isLiteral(last)) {
+    if (isAtom(last) || isLiteral(last)) {
       mid.push({ ...b, runs: right, o: undefined });
       end = 0;
     } else mid[mid.length - 1] = withRuns(last, [...last.runs, ...right]);
