@@ -5,6 +5,10 @@
 <p align="center"><b>Private notes for Mac and Windows, in English and Tamil.</b><br>Saved as files in a folder you choose, synced by the service you already use, and encrypted with a key only you hold.</p>
 
 <p align="center">
+  Website: <a href="https://satheez.dev/apps/olaimark/">https://satheez.dev/apps/olaimark/</a>
+</p>
+
+<p align="center">
   <a href="#on-a-mac"><b>Download for Mac</b></a> ·
   <a href="#on-windows"><b>Download for Windows</b></a> ·
   <a href="docs/GUIDE.md">User guide</a> ·
